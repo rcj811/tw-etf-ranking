@@ -40,7 +40,8 @@ jobs:
           name: TwEtfRanking-win-x64
           path: dist/
 
-      - name: Self-test (real data: TWSE / TPEx / Yahoo / MoneyDJ)
+      - name: "Self-test (real data - TWSE, TPEx, Yahoo, MoneyDJ)"
+        if: always()
         timeout-minutes: 55
         run: dotnet run -c Release --project src/Cli -- --fresh --passive 2>&1 | tee selftest.log
 
@@ -49,7 +50,7 @@ jobs:
         if: always() && hashFiles('src/App/App.csproj') != ''
         shell: pwsh
         run: |
-          $p = Start-Process -FilePath out/TwEtfRanking.exe -ArgumentList '--smoketest' -PassThru -Wait
+          $p = Start-Process -FilePath out/TwEtfRanking.exe -ArgumentList '--smoketest','--root',"$env:TEMP\etf-fresh" -PassThru -Wait
           Write-Host "exit code: $($p.ExitCode)"
           if (Test-Path "$env:LOCALAPPDATA/TwEtfRanking/smoketest.log") { Get-Content "$env:LOCALAPPDATA/TwEtfRanking/smoketest.log" -Encoding utf8 }
           if ($p.ExitCode -ne 0) { exit 1 }
