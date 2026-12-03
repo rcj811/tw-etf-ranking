@@ -60,7 +60,7 @@ public static class GridUtil
     }
 
     // ---------- 排序狀態與前 10 名顏色 ----------
-    public class SortState { public string? Key; public bool Desc = true; public bool External; }
+    public class SortState { public string? Key; public bool Desc = true; public bool External; public string? LastSig; }
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<DataGridView, SortState> States = new();
     public static SortState State(DataGridView g) => States.GetValue(g, _ => new SortState());
 
@@ -115,8 +115,12 @@ public static class GridUtil
         var sortCol = st.Key == null ? null : cols.FirstOrDefault(c => c.Key == st.Key);
         if (sortCol != null && !st.External) items = Sort(items, sortCol, st.Desc).ToList();
         g.SuspendLayout();
-        var keep = g.CurrentRow?.Tag;
-        int firstRow = g.Rows.Count > 0 ? g.FirstDisplayedScrollingRowIndex : 0;
+        // 換了排序方式就回到最上面，讓使用者看到前 10 名；否則保留捲動位置與選取
+        var sig = st.Key + "|" + st.Desc;
+        bool sortChanged = st.LastSig != null && st.LastSig != sig;
+        st.LastSig = sig;
+        var keep = sortChanged || g.SelectedRows.Count == 0 ? null : g.SelectedRows[0].Tag;
+        int firstRow = sortChanged || g.Rows.Count == 0 ? 0 : g.FirstDisplayedScrollingRowIndex;
         g.Rows.Clear();
         var rows = new List<DataGridViewRow>();
         foreach (var x in items)
@@ -162,6 +166,7 @@ public static class GridUtil
                 n++;
             }
         }
+        g.ClearSelection();   // 不預設選第一列，否則第 1 名的金色會被選取色蓋住
         if (keep != null)
             foreach (DataGridViewRow r in g.Rows)
                 if (Equals(r.Tag, keep)) { r.Selected = true; g.CurrentCell = r.Cells[Math.Min(1, r.Cells.Count - 1)]; break; }

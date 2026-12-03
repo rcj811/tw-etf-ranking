@@ -680,10 +680,13 @@ public class MainForm : Form
             Ck(grid.Rows.Count > 0 && grid.Rows[0].Cells["r1y"].Value is string v && v != "", "預設依近1年報酬排行，第一名有數值");
             Shot("1_rank_1y");
             Ck(grid.Rows[0].DefaultCellStyle.BackColor == GridUtil.TopColors[0] && grid.Rows[2].DefaultCellStyle.BackColor == GridUtil.TopColors[2], "排行前 3 名金銀銅色");
+            Ck(grid.SelectedRows.Count == 0, "第 1 名沒有被選取色蓋住");
+            grid.FirstDisplayedScrollingRowIndex = 100;
             var r1yIdx = grid.Columns["aum"]!.Index;
             typeof(DataGridView).GetMethod("OnColumnHeaderMouseClick", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
                 .Invoke(grid, new object[] { new DataGridViewCellMouseEventArgs(r1yIdx, -1, 0, 0, new MouseEventArgs(MouseButtons.Left, 1, 0, 0, 0)) });
             Ck((grid.Rows[0].Tag as EtfInfo)?.Code == "0050", "點「規模」標題 → 0050 第一");
+            Ck(grid.FirstDisplayedScrollingRowIndex == 0, "換排序後捲回最上面");
             SetFontSize(13);
             Ck(Math.Abs(grid.Font.Size - 13) < 0.01 && grid.Rows[0].Height >= 30 && Math.Abs(grid.ColumnHeadersDefaultCellStyle.Font.Size - 13) < 0.01, $"字體放大到 13：列高 {grid.Rows[0].Height}");
             Shot("1b_font_13");
