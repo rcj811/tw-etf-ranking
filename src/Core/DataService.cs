@@ -161,7 +161,7 @@ public class DataService
             {
                 var latest = Store.Latest(e.Code);
                 // 已有最近營業日的資料就不重抓（主動式）；被動式一週內不重抓
-                if (!opt.Force && latest != null && (latest.Date >= expect || (!e.IsActive && DateTime.Now - latest.FetchedAt < TimeSpan.FromDays(7))))
+                if (!opt.Force && latest != null && (latest.Date >= expect || DateTime.Now - latest.FetchedAt < TimeSpan.FromHours(e.IsActive ? 2 : 12)))
                 { Interlocked.Increment(ref ok); return; }
                 var (snap, l) = await fetcher.GetAsync(e, ct, e.IsActive ? expect : null);
                 if (snap != null)

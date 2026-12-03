@@ -66,8 +66,28 @@ public class HoldingsStore
 public static class HoldingsAnalyzer
 {
     /// <summary>比較兩份快照；股數優先，沒有股數時用權重判斷（權重變動受股價影響，門檻 0.05%）</summary>
+    /// <summary>
+    /// 申贖因子：兩份快照共同持股「新股數/舊股數」的中位數。
+    /// ETF 被申購或贖回時所有持股會同比例增減，用這個比例當基準，才看得出真正的加減碼。
+    /// </summary>
+    public static decimal FlowFactor(HoldingsSnapshot? oldS, HoldingsSnapshot newS)
+    {
+        if (oldS == null) return 1;
+        var oldMap = oldS.Items.GroupBy(i => i.Key).ToDictionary(g => g.Key, g => Merge(g));
+        var ratios = newS.Items.GroupBy(i => i.Key).Select(Merge)
+            .Where(n => n.Shares is decimal ns && ns > 0 && oldMap.TryGetValue(n.Key, out var o) && o.Shares is decimal os && os > 0)
+            .Select(n => n.Shares!.Value / oldMap[n.Key].Shares!.Value).OrderBy(x => x).ToList();
+        if (ratios.Count < 3) return 1;
+        var m = ratios.Count % 2 == 1 ? ratios[ratios.Count / 2] : (ratios[ratios.Count / 2 - 1] + ratios[ratios.Count / 2]) / 2;
+        return Math.Round(m, 6);
+    }
+
+    /// <summary>扣除申贖後超過此 % 才算加碼/減碼</summary>
+    public const decimal AdjThreshold = 1m;
+
     public static List<HoldingChange> Diff(HoldingsSnapshot? oldS, HoldingsSnapshot newS)
     {
+        var flow = FlowFactor(oldS, newS);
         var oldMap = (oldS?.Items ?? new()).GroupBy(i => i.Key).ToDictionary(g => g.Key, g => Merge(g));
         var newMap = newS.Items.GroupBy(i => i.Key).ToDictionary(g => g.Key, g => Merge(g));
         var res = new List<HoldingChange>();
@@ -79,8 +99,11 @@ public static class HoldingsAnalyzer
             else
             {
                 c.OldShares = o.Shares; c.OldWeight = o.Weight;
-                if (n.Shares is decimal ns && o.Shares is decimal os)
-                    c.Kind = ns > os ? ChangeKind.加碼 : ns < os ? ChangeKind.減碼 : ChangeKind.不變;
+                if (n.Shares is decimal ns && o.Shares is decimal os && os > 0)
+                {
+                    c.AdjPct = Math.Round((ns / (os * flow) - 1) * 100, 2);
+                    c.Kind = c.AdjPct > AdjThreshold ? ChangeKind.加碼 : c.AdjPct < -AdjThreshold ? ChangeKind.減碼 : ChangeKind.不變;
+                }
                 else if (n.Weight is decimal nw && o.Weight is decimal ow)
                     c.Kind = nw - ow > 0.05m ? ChangeKind.加碼 : ow - nw > 0.05m ? ChangeKind.減碼 : ChangeKind.不變;
                 else c.Kind = ChangeKind.不變;

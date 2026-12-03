@@ -91,6 +91,17 @@ static class Program
         Check(diff.First(x => x.Key == "2330").ShareDiff == 200 && diff.First(x => x.Key == "2330").ShareDiffPct == 20, "台積電 +200 股 (+20%)");
         Check(diff.Take(4).All(x => x.Kind != ChangeKind.不變), "有變動的排在前面");
 
+        Console.WriteLine("== 扣除申贖 ==");
+        HoldingsSnapshot S(DateTime d, params (string c, decimal sh)[] xs) => new() { EtfCode = "P", Date = d, Items = xs.Select(x => new Holding { Code = x.c, Name = x.c, Shares = x.sh, Weight = 1, Kind = "股票" }).ToList() };
+        var p1 = S(new DateTime(2026, 12, 1), ("A", 1000), ("B", 2000), ("C", 3000), ("D", 4000));
+        var p2 = S(new DateTime(2026, 12, 2), ("A", 1100), ("B", 2200), ("C", 3300), ("D", 4800));
+        Check(HoldingsAnalyzer.FlowFactor(p1, p2) == 1.1m, $"申購使持股同比例 +10%：因子 {HoldingsAnalyzer.FlowFactor(p1, p2)}");
+        var pd = HoldingsAnalyzer.Diff(p1, p2);
+        Check(pd.Where(x => x.Key != "D").All(x => x.Kind == ChangeKind.不變), "同比例增加 → 不算加碼");
+        Check(pd.First(x => x.Key == "D").Kind == ChangeKind.加碼 && pd.First(x => x.Key == "D").AdjPct == 9.09m, $"D 多買 → 扣除申贖後 +9.09% 加碼：{pd.First(x => x.Key == "D").AdjPct}");
+        var p3 = S(new DateTime(2026, 12, 3), ("A", 990), ("B", 1980), ("C", 2970), ("D", 3960));
+        Check(HoldingsAnalyzer.Diff(p1, p3).All(x => x.Kind == ChangeKind.不變), "贖回 1% 同比例減少 → 全部不變");
+
         Console.WriteLine("== 共識股 ==");
         var c = new HoldingsSnapshot { EtfCode = "00980A", Date = new DateTime(2026, 12, 2), Items = {
             new Holding { Code = "2330", Name = "台積電", Weight = 9, Shares = 100, Kind = "股票" },
@@ -163,7 +174,9 @@ static class Program
         Check(all.Count(e => e.Market == "上櫃") > 30, $"上櫃 ETF > 30：{all.Count(e => e.Market == "上櫃")}");
         foreach (var g in all.GroupBy(e => e.Category).OrderByDescending(g => g.Count()))
             Console.WriteLine($"    分類 {g.Key}: {g.Count()} 檔  例 {string.Join(",", g.Take(4).Select(x => x.Code))}");
-        Check(all.Count(e => e.Category == "主動式") >= 25, $"主動式 >= 25 檔：{all.Count(e => e.Category == "主動式")}");
+        Check(all.Count(e => e.IsActive) >= 25, $"主動式 >= 25 檔：{all.Count(e => e.IsActive)}");
+        Check(all.Count(e => e.IsActive && e.Category == "台股") >= 15, $"主動式也有資產分類（台股主動式）：{all.Count(e => e.IsActive && e.Category == "台股")}");
+        Check(!all.Any(e => e.Category == "主動式"), "分類欄不再被「主動式」覆蓋");
         Check(all.Count(e => e.Category == "債券") >= 50, $"債券 >= 50 檔");
         Check(all.Count(e => e.HighDividend) >= 10, $"高股息標記 >= 10：{all.Count(e => e.HighDividend)}");
 
@@ -204,6 +217,17 @@ static class Program
         Check(cons.Count > 50 && cons[0].EtfCount >= 10, "共識股有資料，最多被 10 檔以上持有");
         var who = ds.WhoHolds("2330");
         Check(who.Count >= 10, $"反查台積電：{who.Count} 檔");
+
+        if (passive)
+        {
+            var pas = all.Where(e => !e.IsActive).ToList();
+            var ph = pas.Count(e => e.HoldingsDate != null);
+            Check(ph >= pas.Count * 0.8, $"被動式持股 {ph}/{pas.Count}");
+            var fresh2 = pas.Count(e => e.HoldingsDate >= expect.AddDays(-7));
+            Check(fresh2 >= ph * 0.7, $"被動式持股日期為近期：{fresh2}/{ph}");
+            foreach (var g in pas.Where(e => e.HoldingsDate != null).GroupBy(e => e.HoldingsDate!.Value.Date).OrderByDescending(g => g.Count()).Take(6))
+                Console.WriteLine($"    被動式持股日期 {g.Key:yyyy/MM/dd}: {g.Count()} 檔");
+        }
 
         Console.WriteLine("\n== 排行範例 ==");
         void Top(string title, Func<EtfInfo, decimal?> f, int n = 5)

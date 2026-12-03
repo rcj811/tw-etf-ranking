@@ -30,7 +30,7 @@ public static class EtfListSource
         ("assetType=REITs", "REITs"),
         ("rewardType=L", "槓桿"),
         ("rewardType=I", "反向"),
-        ("managerType=Active", "主動式"),
+        ("managerType=Active", "ACTIVE"),
     };
 
     public static async Task<List<EtfInfo>> GetAsync(string cacheDir, Action<string> log, CancellationToken ct, bool force = false, bool offline = false)
@@ -54,7 +54,12 @@ public static class EtfListSource
                 if (s == null) continue;
                 var sub = ParseProducts(s);
                 if (sub.Count >= list.Count && list.Count > 0) { log($"分類 {cat} 查詢未生效（回傳全部），略過"); continue; }
-                foreach (var e in sub) if (byCode.TryGetValue(e.Code, out var x)) x.Category = cat;
+                foreach (var e in sub)
+                    if (byCode.TryGetValue(e.Code, out var x))
+                    {
+                        if (cat == "ACTIVE") x.ActiveFlag = true;   // 主動/被動是另一個維度，不覆蓋資產分類
+                        else x.Category = cat;
+                    }
             }
             catch (OperationCanceledException) { throw; }
             catch (Exception ex) { log($"分類 {cat} 查詢失敗：{ex.Message}"); }
@@ -75,7 +80,6 @@ public static class EtfListSource
 
         foreach (var e in list.Where(e => string.IsNullOrEmpty(e.Category)))
             e.Category = GuessStockRegion(e);
-        if (list.Count > 0) foreach (var e in list.Where(e => e.Code.EndsWith("A"))) e.Category = "主動式";
 
         // 上櫃 ETF
         try
@@ -135,7 +139,8 @@ public static class EtfListSource
             if (!TpexEtfCode.IsMatch(code)) continue;
             var name = S("CompanyName", "Name")?.Trim() ?? "";
             var e = new EtfInfo { Code = code, Name = name, Market = "上櫃", Close = Num.Parse(S("Close", "ClosingPrice")), Issuer = IssuerFromName(name) };
-            e.Category = code.EndsWith("A") ? "主動式" : code.EndsWith("B") ? "債券" : code.EndsWith("L") ? "槓桿" : code.EndsWith("R") ? "反向" : GuessStockRegion(e);
+            e.ActiveFlag = code.EndsWith("A");
+            e.Category = code.EndsWith("B") ? "債券" : code.EndsWith("L") ? "槓桿" : code.EndsWith("R") ? "反向" : GuessStockRegion(e);
             res.Add(e);
         }
         return res;

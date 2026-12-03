@@ -14,7 +14,8 @@ public class EtfInfo
     public string Category { get; set; } = "";          // 台股 / 國外股票 / 債券 / 槓反 / 期貨 / 多資產 / 主動式
     public string Index { get; set; } = "";             // 標的指數（主動式為空）
     public string ListDate { get; set; } = "";
-    public bool IsActive => Code.EndsWith("A", StringComparison.OrdinalIgnoreCase) || Category.Contains("主動");
+    public bool ActiveFlag { get; set; }               // 證交所標記為主動式
+    public bool IsActive => ActiveFlag || Code.EndsWith("A", StringComparison.OrdinalIgnoreCase);
     public bool HighDividend { get; set; }
     public string ManagerType => IsActive ? "主動" : "被動";
 
@@ -125,6 +126,8 @@ public class HoldingChange
     public decimal? ShareDiff => (NewShares ?? 0) - (OldShares ?? 0);
     public decimal? ShareDiffPct => OldShares is decimal o && o != 0 && NewShares is decimal n ? Math.Round((n - o) / o * 100, 2) : null;
     public decimal? WeightDiff => NewWeight is null && OldWeight is null ? null : (NewWeight ?? 0) - (OldWeight ?? 0);
+    /// <summary>扣除整檔申購/贖回同比例變化後的股數增減 %</summary>
+    public decimal? AdjPct { get; set; }
 }
 
 /// <summary>主動式 ETF 共識股：一檔股票被多少主動式 ETF 持有、今日動向</summary>

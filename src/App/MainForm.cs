@@ -51,18 +51,9 @@ public class MainForm : Form
     Dictionary<EtfInfo, int> rankOf = new();
 
     // ---- 主動式持股 ----
-    readonly DataGridView gridAct = new();
-    readonly DataGridView gridChg = new();
-    readonly Label lblAct = new() { AutoSize = false, Dock = DockStyle.Top, Height = 46, Padding = new Padding(6, 4, 6, 0), Font = new Font("Microsoft JhengHei UI", 10f) };
-    readonly ComboBox cboDate = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 110 };
-    readonly ComboBox cboCompare = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 110 };
-    readonly CheckBox chkOnlyChg = new() { Text = "只看異動", AutoSize = true };
-    readonly CheckBox chkActTw = new() { Text = "只列投資台股", AutoSize = true };
-    readonly Button btnActOpen = new() { Text = "官網持股頁", AutoSize = true };
-    List<Col<EtfInfo>> actCols = new();
-    List<Col<HoldingChange>> chgCols = new();
-    EtfInfo? curActive;
-    List<HoldingChange> curChanges = new();
+    HoldingsChangePanel activePanel = null!;
+    HoldingsChangePanel passivePanel = null!;
+    readonly Button btnPassiveDl = new() { Text = "下載被動式持股", AutoSize = true };
 
     // ---- 共識股 ----
     readonly DataGridView gridCons = new();
@@ -97,7 +88,7 @@ public class MainForm : Form
         WindowState = FormWindowState.Maximized;
         StartPosition = FormStartPosition.CenterScreen;
         BuildUi();
-        foreach (var g in new[] { grid, gridAct, gridChg, gridCons, gridWho }) HookCtrlWheel(g);
+        foreach (var g in new[] { grid, activePanel.GridList, activePanel.GridChg, passivePanel.GridList, passivePanel.GridChg, gridCons, gridWho }) HookCtrlWheel(g);
         SetFontSize(settings.FontSize <= 0 ? FontScaler.Default : settings.FontSize);
         Shown += async (_, _) => { if (smoke) await SmokeTest(); else await StartupAsync(); };
         FormClosing += (_, _) => { cts?.Cancel(); SaveSettings(); };
@@ -129,6 +120,7 @@ public class MainForm : Form
 
         tabs.TabPages.Add(BuildRankTab());
         tabs.TabPages.Add(BuildActiveTab());
+        tabs.TabPages.Add(BuildPassiveTab());
         tabs.TabPages.Add(BuildConsensusTab());
         tabs.TabPages.Add(BuildWhoTab());
         var logPage = new TabPage("下載紀錄");
@@ -214,61 +206,17 @@ public class MainForm : Form
     TabPage BuildActiveTab()
     {
         var page = new TabPage("主動式 ETF 持股異動");
-        var split = new SplitContainer { Dock = DockStyle.Fill, FixedPanel = FixedPanel.Panel1 };
-        GridUtil.Setup(gridAct);
-        actCols = new()
-        {
-            new("code", "代號", e => e.Code, Width: 64),
-            new("name", "名稱", e => e.Name, Width: 150),
-            new("aum", "規模(億)", e => e.AumYi, "#,0", Width: 70),
-            new("r1m", "近1月%", e => e.Ret1M, "0.0", true, 60),
-            new("hdate", "持股日", e => e.HoldingsDate, "MM/dd", Width: 54),
-            new("chg", "今日異動", e => ChangeSummary(e), Width: 110),
-            new("mgr", "經理人", e => e.Manager, Width: 64),
-        };
-        GridUtil.BuildColumns(gridAct, actCols);
-        GridUtil.MakeSortable(gridAct, actCols, () => gridAct.Rows.Cast<DataGridViewRow>().Select(r => (EtfInfo)r.Tag!), FillActiveList, "aum", true);
-        gridAct.SelectionChanged += (_, _) => { if (gridAct.CurrentRow?.Tag is EtfInfo e && e != curActive) ShowActive(e); };
-        gridAct.CellDoubleClick += (_, e) => { if (e.RowIndex >= 0 && gridAct.Rows[e.RowIndex].Tag is EtfInfo x) OpenDetail(x); };
-        chkActTw.Checked = settings.ActiveTwOnly;
-        chkActTw.CheckedChanged += (_, _) => FillActiveList();
-        var leftBar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(4) };
-        leftBar.Controls.Add(chkActTw);
-        split.Panel1.Controls.Add(gridAct);
-        split.Panel1.Controls.Add(leftBar);
+        activePanel = new HoldingsChangePanel(ds, true, OpenDetail);
+        page.Controls.Add(activePanel);
+        return page;
+    }
 
-        GridUtil.Setup(gridChg);
-        chgCols = new()
-        {
-            new("kind", "異動", c => c.Kind == ChangeKind.不變 ? "" : c.Kind.ToString(), Width: 52),
-            new("code", "代號", c => c.Code, Width: 80),
-            new("name", "名稱", c => c.Name, Width: 170),
-            new("w", "權重%", c => c.NewWeight, "0.00", Width: 64),
-            new("wd", "權重變化", c => c.Kind == ChangeKind.不變 && c.OldWeight == null ? null : c.WeightDiff, "+0.00;-0.00;0", true, 70),
-            new("sh", "股數", c => c.NewShares, "#,0", Width: 100),
-            new("shd", "股數增減", c => c.OldShares == null && c.Kind != ChangeKind.新增 ? null : c.ShareDiff, "+#,0;-#,0;0", true, 100),
-            new("shp", "增減%", c => c.ShareDiffPct, "+0.0;-0.0;0", true, 60),
-            new("lots", "增減張數", c => c.OldShares == null && c.Kind != ChangeKind.新增 ? null : c.ShareDiff / 1000, "+#,0.#;-#,0.#;0", true, 70),
-            new("ow", "前次權重%", c => c.OldWeight, "0.00", Width: 74),
-            new("osh", "前次股數", c => c.OldShares, "#,0", Width: 100),
-        };
-        GridUtil.BuildColumns(gridChg, chgCols);
-        GridUtil.MakeSortable(gridChg, chgCols, () => curChanges, FillChanges);
-        var rightBar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(4) };
-        rightBar.Controls.AddRange(new Control[] { L("持股日期"), cboDate, L("比較對象"), cboCompare, chkOnlyChg, btnActOpen });
-        cboDate.SelectedIndexChanged += (_, _) => { if (!fillingDates) RefreshChanges(); };
-        cboCompare.SelectedIndexChanged += (_, _) => { if (!fillingDates) RefreshChanges(); };
-        chkOnlyChg.CheckedChanged += (_, _) => FillChanges();
-        btnActOpen.Click += (_, _) => { if (curActive != null) OpenUrl(string.IsNullOrEmpty(curActive.Website) ? MoneyDjHoldings.Url(curActive) : curActive.Website); };
-        var note = new Label { Dock = DockStyle.Bottom, Height = 40, ForeColor = Color.DimGray, Padding = new Padding(6, 2, 0, 0),
-            Text = "主動式 ETF 依規定每營業日於投信網站揭露實際持股。本程式每天下載一份存在本機，與前一份比較得出新增／剔除／加碼／減碼。\n" +
-                   "「加碼/減碼」以股數判斷（權重會受股價漲跌影響）。紅色＝買進方向，綠色＝賣出方向。持股日期為投信揭露的資料日（通常是前一營業日收盤）。" };
-        split.Panel2.Controls.Add(gridChg);
-        split.Panel2.Controls.Add(lblAct);
-        split.Panel2.Controls.Add(rightBar);
-        split.Panel2.Controls.Add(note);
-        page.Controls.Add(split);
-        Load += (_, _) => { try { split.SplitterDistance = 600; } catch { } };
+    TabPage BuildPassiveTab()
+    {
+        var page = new TabPage("被動式 ETF 持股異動");
+        passivePanel = new HoldingsChangePanel(ds, false, OpenDetail, btnPassiveDl);
+        btnPassiveDl.Click += async (_, _) => { chkPassive.Checked = true; await UpdateAsync(false, true); };
+        page.Controls.Add(passivePanel);
         return page;
     }
 
@@ -310,7 +258,7 @@ public class MainForm : Form
         btnExp.Click += (_, _) => GridUtil.ExportCsv(this, $"主動式共識股_{DateTime.Today:yyyyMMdd}.csv", consCols, consRows);
         gridCons.CellDoubleClick += (_, e) =>
         {
-            if (e.RowIndex >= 0 && gridCons.Rows[e.RowIndex].Tag is ConsensusRow r) { txtWho.Text = r.Code; tabs.SelectedIndex = 3; RunWho(); }
+            if (e.RowIndex >= 0 && gridCons.Rows[e.RowIndex].Tag is ConsensusRow r) { txtWho.Text = r.Code; tabs.SelectedIndex = 4; RunWho(); }
         };
         var note = new Label { Dock = DockStyle.Bottom, Height = 22, ForeColor = Color.DimGray, Padding = new Padding(6, 3, 0, 0),
             Text = "統計所有主動式 ETF 最新持股：被越多檔、越高權重持有的股票越前面。估計持有金額＝各 ETF 規模 × 權重。雙擊可反查所有持有該股的 ETF。" };
@@ -396,14 +344,15 @@ public class MainForm : Form
     void RefreshAll()
     {
         ApplyFilter();
-        FillActiveList();
+        activePanel.RefreshList();
+        passivePanel.RefreshList();
         FillConsensus();
         if (!string.IsNullOrWhiteSpace(txtWho.Text)) RunWho();
     }
 
     void OnTabChanged()
     {
-        if (tabs.SelectedIndex == 1 && curActive == null && gridAct.Rows.Count > 0) gridAct.Rows[0].Selected = true;
+
     }
 
     // ===================== 排行榜 =====================
@@ -439,98 +388,6 @@ public class MainForm : Form
         if (grid.Columns[sortKey] is DataGridViewColumn sc) sc.DefaultCellStyle.BackColor = Color.FromArgb(255, 252, 230);
         foreach (DataGridViewColumn c in grid.Columns) if (c.Name != sortKey) c.DefaultCellStyle.BackColor = Color.Empty;
         lblCount.Text = $"排行榜 {shown.Count} / 全部 {ds.Etfs.Count} 檔";
-    }
-
-    // ===================== 主動式持股 =====================
-    readonly Dictionary<string, (int New, int Rm, int Add, int Cut)> changeCache = new();
-
-    string ChangeSummary(EtfInfo e)
-    {
-        if (!changeCache.TryGetValue(e.Code, out var c)) return "";
-        if (c.New + c.Rm + c.Add + c.Cut == 0) return "無變動";
-        var parts = new List<string>();
-        if (c.New > 0) parts.Add($"新{c.New}");
-        if (c.Rm > 0) parts.Add($"剔{c.Rm}");
-        if (c.Add > 0) parts.Add($"加{c.Add}");
-        if (c.Cut > 0) parts.Add($"減{c.Cut}");
-        return string.Join(" ", parts);
-    }
-
-    void FillActiveList()
-    {
-        changeCache.Clear();
-        var act = ds.Etfs.Where(e => e.IsActive && (!chkActTw.Checked || e.Region is "台灣" or "")).ToList();
-        foreach (var e in act)
-        {
-            var (n, p, ch) = ds.ActiveChanges(e.Code);
-            if (n == null || p == null) continue;
-            changeCache[e.Code] = (ch.Count(x => x.Kind == ChangeKind.新增), ch.Count(x => x.Kind == ChangeKind.剔除), ch.Count(x => x.Kind == ChangeKind.加碼), ch.Count(x => x.Kind == ChangeKind.減碼));
-        }
-        act = act.OrderByDescending(e => e.AumYi ?? 0).ToList();
-        var keep = curActive;
-        GridUtil.Fill(gridAct, actCols, act, (row, e) =>
-        {
-            if (changeCache.TryGetValue(e.Code, out var c) && c.New + c.Rm + c.Add + c.Cut > 0) row.Cells["chg"].Style.ForeColor = c.New + c.Add >= c.Rm + c.Cut ? GridUtil.Up : GridUtil.Down;
-        });
-        if (keep != null) { var k = act.FirstOrDefault(x => x.Code == keep.Code); if (k != null) ShowActive(k); }
-        else if (act.Count > 0) ShowActive(act[0]);
-    }
-
-    bool fillingDates;
-
-    void ShowActive(EtfInfo e)
-    {
-        curActive = e;
-        fillingDates = true;
-        cboDate.Items.Clear(); cboCompare.Items.Clear();
-        var dates = ds.Store.Dates(e.Code);
-        foreach (var d in dates) { cboDate.Items.Add(d.ToString("yyyy/MM/dd")); cboCompare.Items.Add(d.ToString("yyyy/MM/dd")); }
-        cboCompare.Items.Insert(0, "前一份");
-        if (cboDate.Items.Count > 0) cboDate.SelectedIndex = 0;
-        cboCompare.SelectedIndex = 0;
-        fillingDates = false;
-        RefreshChanges();
-    }
-
-    void RefreshChanges()
-    {
-        var e = curActive;
-        if (e == null) return;
-        DateTime? at = cboDate.SelectedItem is string s ? DateTime.Parse(s) : null;
-        DateTime? cmp = cboCompare.SelectedIndex > 0 && cboCompare.SelectedItem is string c ? DateTime.Parse(c) : null;
-        var (now, prev, ch) = ds.ActiveChanges(e.Code, at, cmp);
-        curChanges = ch;
-        var sb = new StringBuilder();
-        sb.Append($"{e.Code} {e.Name}　經理人：{(e.Manager == "" ? "—" : e.Manager)}　規模 {e.AumYi:#,0} 億　");
-        if (now == null) sb.Append("尚無持股資料（按「更新資料」下載）");
-        else
-        {
-            sb.Append($"持股日 {now.Date:yyyy/MM/dd}（{now.Source}，{now.Items.Count} 筆）");
-            sb.Append(prev == null ? "　※ 本機只有一份快照，明天再更新就能比較異動" : $"　vs {prev.Date:yyyy/MM/dd}");
-            if (prev != null)
-                sb.Append($"\n新增 {ch.Count(x => x.Kind == ChangeKind.新增)}　剔除 {ch.Count(x => x.Kind == ChangeKind.剔除)}　加碼 {ch.Count(x => x.Kind == ChangeKind.加碼)}　減碼 {ch.Count(x => x.Kind == ChangeKind.減碼)}");
-        }
-        lblAct.Text = sb.ToString();
-        FillChanges();
-    }
-
-    void FillChanges()
-    {
-        var items = chkOnlyChg.Checked ? curChanges.Where(c => c.Kind != ChangeKind.不變) : curChanges;
-        GridUtil.Fill(gridChg, chgCols, items.ToList(), (row, c) =>
-        {
-            var color = c.Kind switch
-            {
-                ChangeKind.新增 => Color.FromArgb(255, 225, 225),
-                ChangeKind.加碼 => Color.FromArgb(255, 242, 242),
-                ChangeKind.剔除 => Color.FromArgb(215, 245, 215),
-                ChangeKind.減碼 => Color.FromArgb(238, 250, 238),
-                _ => Color.Empty
-            };
-            if (color != Color.Empty) row.DefaultCellStyle.BackColor = color;
-            if (c.Kind is ChangeKind.新增 or ChangeKind.加碼) row.Cells["kind"].Style.ForeColor = GridUtil.Up;
-            if (c.Kind is ChangeKind.剔除 or ChangeKind.減碼) row.Cells["kind"].Style.ForeColor = GridUtil.Down;
-        });
     }
 
     // ===================== 共識股 =====================
@@ -622,7 +479,6 @@ public class MainForm : Form
         settings.MinAum = (int)numMinAum.Value;
         settings.TopN = (int)numTop.Value;
         settings.PassiveHoldings = chkPassive.Checked;
-        settings.ActiveTwOnly = chkActTw.Checked;
         settings.Save();
     }
 
@@ -642,6 +498,10 @@ public class MainForm : Form
 再與前一份比較產生「新增／剔除／加碼／減碼」，並統計多檔主動式 ETF 的「共識股」。
 注意：要每天（或隔幾天）開一次程式更新，才能累積比較用的歷史快照。
 持股日期若比最近營業日舊超過 3 天，排行榜的「持股日期」會標橘色提醒。
+
+【被動式 ETF 持股異動】
+被動式持股按「下載被動式持股」或勾「含被動式持股」後每次更新都會存一份快照，
+異動多發生在指數定期換股日。「扣除申贖後%」會排除整檔 ETF 申購/贖回造成的同比例增減。
 
 【排行說明】
 • 報酬率皆為含息總報酬（配息再投入）。上市未滿該期間者不列出。
@@ -708,13 +568,24 @@ public class MainForm : Form
             cboCat.SelectedItem = "全部";
 
             tabs.SelectedIndex = 1; Application.DoEvents();
-            Ck(gridAct.Rows.Count >= 20, $"主動式清單 {gridAct.Rows.Count} 檔");
+            Ck(activePanel.GridList.Rows.Count >= 20, $"主動式清單 {activePanel.GridList.Rows.Count} 檔");
             var big = ds.Etfs.FirstOrDefault(e => e.Code == "00981A");
-            if (big != null) ShowActive(big);
-            Ck(gridChg.Rows.Count > 10, $"00981A 持股 {gridChg.Rows.Count} 筆");
+            if (big != null) activePanel.Show(big);
+            Ck(activePanel.GridChg.Rows.Count > 10, $"00981A 持股 {activePanel.GridChg.Rows.Count} 筆");
             Shot("6_active_holdings");
 
             tabs.SelectedIndex = 2; Application.DoEvents();
+            Ck(passivePanel.GridList.Rows.Count >= 50, $"被動式持股異動清單 {passivePanel.GridList.Rows.Count} 檔");
+            var p50 = ds.Etfs.FirstOrDefault(e => e.Code == "0050");
+            if (p50 != null && p50.HoldingsDate != null) passivePanel.Show(p50);
+            Ck(passivePanel.GridChg.Rows.Count > 40, $"0050 持股 {passivePanel.GridChg.Rows.Count} 筆");
+            Shot("6b_passive_holdings");
+            // 排行榜：分類=台股 + 主/被動=主動 要有資料（原本為 0 檔）
+            tabs.SelectedIndex = 0; cboCat.SelectedItem = "台股"; cboMgr.SelectedIndex = 1; Application.DoEvents();
+            Ck(grid.Rows.Count >= 15, $"分類台股＋主動：{grid.Rows.Count} 檔");
+            Shot("4b_rank_tw_active");
+            cboCat.SelectedItem = "全部"; cboMgr.SelectedIndex = 0;
+            tabs.SelectedIndex = 3; Application.DoEvents();
             Ck(gridCons.Rows.Count > 30, $"共識股 {gridCons.Rows.Count} 檔");
             Ck(gridCons.Rows[0].DefaultCellStyle.BackColor == GridUtil.TopColors[0] && gridCons.Rows[9].DefaultCellStyle.BackColor == GridUtil.TopColors[9]
                && gridCons.Rows[10].DefaultCellStyle.BackColor.IsEmpty, "共識股前 10 名有顏色、第 11 名沒有");
@@ -726,7 +597,7 @@ public class MainForm : Form
             Ck(mv.SequenceEqual(mv.OrderByDescending(x => x)) && (string)gridCons.Rows[0].Cells["rank"].Value! == "1", $"點欄位標題依估計金額排序：{string.Join(",", mv)}");
             Shot("7_consensus");
 
-            tabs.SelectedIndex = 3; txtWho.Text = "2330"; RunWho(); Application.DoEvents();
+            tabs.SelectedIndex = 4; txtWho.Text = "2330"; RunWho(); Application.DoEvents();
             Ck(gridWho.Rows.Count >= 10, $"反查 2330：{gridWho.Rows.Count} 檔");
             Shot("8_who_2330");
             tabs.SelectedIndex = 0;
