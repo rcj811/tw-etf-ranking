@@ -51,7 +51,8 @@ public class EtfInfo
     public decimal? DivTtm { get; set; }                // 近 12 個月配息合計（元）
     public decimal? YieldTtm { get; set; }              // 近 12 個月殖利率 %
     public int? DivCountTtm { get; set; }               // 近 12 個月配息次數
-    public string DivFrequency => DivCountTtm switch { null => "", 0 => "未配息", >= 11 => "月配", >= 4 => "季配", >= 2 => "半年配", _ => "年配" };
+    public int? DivPerYear { get; set; }                // 推估每年配息次數（依近一年次數與配息間隔）
+    public string DivFrequency => (DivCountTtm == 0 && DivPerYear is null or 0) ? (DivCountTtm == null ? "" : "未配息") : DivPerYear switch { null => "", >= 10 => "月配", >= 3 => "季配", 2 => "半年配", _ => "年配" };
     public decimal? LastDiv { get; set; }
     public DateTime? LastExDate { get; set; }
     public decimal? LastDivYield { get; set; }          // 最近一次配息年化殖利率 %（=單次*次數/價格）

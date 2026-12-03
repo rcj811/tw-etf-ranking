@@ -52,7 +52,7 @@ public class LineChart : Control
         {
             var y = Y(v);
             g.DrawLine(Math.Abs(v) < step / 1000 ? Pens.Gray : grid, rc.Left, y, rc.Right, y);
-            var s = v.ToString(step < 1 ? "0.0" : "0") + YSuffix;
+            var s = (Math.Abs(v) < step / 1000 ? 0 : v).ToString(step < 1 ? "0.0" : "0") + YSuffix;
             var sz = g.MeasureString(s, font);
             g.DrawString(s, font, Brushes.DimGray, rc.Left - sz.Width - 4, y - sz.Height / 2);
         }

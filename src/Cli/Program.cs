@@ -56,6 +56,9 @@ static class Program
         Check(e.DivCountTtm == 4 && e.DivFrequency == "季配", $"近一年配息 4 次、季配：{e.DivCountTtm} {e.DivFrequency}");
         Check(e.DivTtm == 2.0m, $"近一年配息合計 2 元：{e.DivTtm}");
         Check(e.YieldTtm is > 0 && Math.Abs(e.YieldTtm.Value - Math.Round(2m / e.Close!.Value * 100, 2)) < 0.01m, $"殖利率 = 2/收盤：{e.YieldTtm}");
+        var q3 = new EtfInfo { Close = 20, Dividends = { new Dividend(new DateTime(2026, 3, 17), 0.41m), new Dividend(new DateTime(2026, 6, 16), 0.63m), new Dividend(new DateTime(2026, 9, 16), 0.63m) } };
+        Metrics.ApplyDividends(q3, new DateTime(2026, 12, 3));
+        Check(q3.DivFrequency == "季配" && q3.DivCountTtm == 3, $"上市未滿一年、近一年 3 次但間隔 3 個月 → 季配：{q3.DivFrequency}");
         Check(e.Volatility1Y is >= 0 and < 5, $"平穩上漲波動度很低：{e.Volatility1Y}");
         Check(e.MaxDrawdown1Y is <= 0 and > -1, $"最大回撤接近 0（只有除息小跌但含息不算）：{e.MaxDrawdown1Y}");
 

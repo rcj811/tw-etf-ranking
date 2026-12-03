@@ -51,7 +51,8 @@ public static class GridUtil
         g.ColumnHeadersDefaultCellStyle.BackColor = Color.FromArgb(235, 240, 248);
         g.ColumnHeadersDefaultCellStyle.Font = new Font("Microsoft JhengHei UI", 9.5f, FontStyle.Bold);
         g.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
-        g.ColumnHeadersHeight = 34;
+        g.ColumnHeadersHeight = 40;
+        g.ColumnHeadersDefaultCellStyle.WrapMode = DataGridViewTriState.True;
         g.AlternatingRowsDefaultCellStyle.BackColor = Color.FromArgb(248, 250, 253);
         g.DefaultCellStyle.SelectionBackColor = Color.FromArgb(204, 228, 255);
         g.DefaultCellStyle.SelectionForeColor = Color.Black;
@@ -151,7 +152,7 @@ public static class EtfColumns
         new("rank", "名次", e => rank(e), Width: 46),
         new("code", "代號", e => e.Code, Width: 64),
         new("name", "名稱", e => e.Name, Width: 170),
-        new("cat", "分類", e => e.Category, Width: 74),
+        new("cat", "分類", e => e.Category, Width: 88),
         new("mgr", "主/被動", e => e.ManagerType, Width: 52),
         new("mkt", "市場", e => e.Market, Width: 46),
         new("issuer", "投信", e => e.Issuer, Width: 70),

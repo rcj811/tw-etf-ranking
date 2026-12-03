@@ -346,13 +346,14 @@ public class MainForm : Form
         {
             SetStatus("下載 ETF 清單、基本資料、價格與配息、主動式持股…");
             int phase = 0; int lastTotal = -1;
-            await ds.LoadAsync(new LoadOptions { Force = force, PassiveHoldings = passive }, s => BeginInvoke(new Action(() => Log(s))),
-                (d, t) => BeginInvoke(new Action(() =>
+            await ds.LoadAsync(new LoadOptions { Force = force, PassiveHoldings = passive }, Log,
+                (d, t) => OnUi(() =>
                 {
+                    if (!busy) return;
                     if (t != lastTotal || d == 1) { if (d <= 1) phase++; lastTotal = t; }
                     progress.Maximum = Math.Max(1, t); progress.Value = Math.Min(d, t);
                     lblStatus.Text = $"下載中（第 {phase} 階段）{d}/{t}";
-                })), cts.Token);
+                }), cts.Token);
             RefreshAll();
             SetStatus($"更新完成：{ds.Etfs.Count} 檔 ETF，耗時 {(DateTime.Now - started).TotalSeconds:0} 秒。");
         }
@@ -552,6 +553,8 @@ public class MainForm : Form
     }
 
     void SetStatus(string s) { lblStatus.Text = s; Log(s); }
+
+    void OnUi(Action a) { if (InvokeRequired) BeginInvoke(a); else a(); }
 
     void Log(string s)
     {

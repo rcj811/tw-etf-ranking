@@ -98,7 +98,7 @@ public static class Metrics
     {
         var today = asOf ?? DateTime.Today;
         var divs = e.Dividends.Where(d => d.Amount > 0).OrderBy(d => d.ExDate).ToList();
-        if (divs.Count == 0) { e.DivTtm = 0; e.DivCountTtm = 0; e.YieldTtm = 0; return; }
+        if (divs.Count == 0) { e.DivTtm = 0; e.DivCountTtm = 0; e.YieldTtm = 0; e.DivPerYear = 0; return; }
         // 用 「最後一次除息往前 12 個月」，避免剛好跨期少算一次（例如季配差幾天）
         var ttm = divs.Where(d => d.ExDate > today.AddDays(-365) && d.ExDate <= today.AddDays(1)).ToList();
         e.DivTtm = ttm.Sum(d => d.Amount);
@@ -106,19 +106,21 @@ public static class Metrics
         var lastD = divs[^1];
         e.LastDiv = lastD.Amount;
         e.LastExDate = lastD.ExDate;
+        // 推估每年次數：近一年次數與最近配息間隔取大（剛上市或下一次已公告未除息時，近一年次數會少算）
+        int freq = ttm.Count;
+        if (divs.Count >= 2)
+        {
+            var gap = (divs[^1].ExDate - divs[^2].ExDate).TotalDays;
+            int byGap = gap < 45 ? 12 : gap < 120 ? 4 : gap < 240 ? 2 : 1;
+            freq = Math.Max(freq, byGap);
+        }
+        else if (freq == 0) freq = 1;
+        if (divs[^1].ExDate < today.AddDays(-550)) freq = 0; // 一年半以上沒配息
+        e.DivPerYear = freq;
         if (e.Close is decimal c && c > 0)
         {
             e.YieldTtm = Math.Round(e.DivTtm.Value / c * 100, 2);
-            // 推估頻率：近一年次數；不足一年的新 ETF 依配息間隔推估
-            int freq = ttm.Count;
-            if (divs.Count >= 2)
-            {
-                var gap = (divs[^1].ExDate - divs[^2].ExDate).TotalDays;
-                int byGap = gap < 45 ? 12 : gap < 120 ? 4 : gap < 240 ? 2 : 1;
-                freq = Math.Max(freq, byGap);
-            }
-            else if (freq == 0) freq = 1;
-            e.LastDivYield = Math.Round(lastD.Amount * freq / c * 100, 2);
+            e.LastDivYield = freq == 0 ? 0 : Math.Round(lastD.Amount * freq / c * 100, 2);
         }
     }
 
