@@ -339,7 +339,7 @@ public class MainForm : Form
             row.Cells["st"].Style.ForeColor = x.LastSeen < ds.Registry.LastUpdate ? GridUtil.Down : GridUtil.Up);
         if (newEtfRows.Count == 0)
         {
-            gridNewEtf.Rows.Add("（近 30 天無新上市／下市 ETF）", "", "", "", "");
+            gridNewEtf.Rows.Add("", "", "（近 30 天沒有新上市或下市的 ETF）", "", "");
         }
         pageAll.Text = allRows.Count + newEtfRows.Count > 0 ? $"全部異動總覽 ({allRows.Count + newEtfRows.Count})" : "全部異動總覽";
     }
