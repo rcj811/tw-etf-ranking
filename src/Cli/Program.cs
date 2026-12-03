@@ -128,6 +128,17 @@ static class Program
         var yh = YahooPrices.Parse(yjson)!;
         Check(yh.Points.Count == 2 && yh.Dividends.Count == 1 && yh.Dividends[0].Amount == 0.5m && yh.Points[0].Date == yh.Dividends[0].ExDate.AddDays(-1), "Yahoo 日線與配息解析（台北時區）");
 
+        var mdjHtml = @"<table><tr><th>除息日</th><th>登記日</th><th></th><th>發放日</th><th>幣別</th><th>配息總額</th><th>年化配息率(%)</th></tr>
+<tr><td>2026/12/15</td><td>2026/12/16</td><td>&nbsp;</td><td>2027/01/11</td><td>台幣</td><td>0.470000</td><td>8.00</td></tr>
+<tr><td>2026/09/15</td><td>2026/09/16</td><td>&nbsp;</td><td>2026/10/13</td><td>台幣</td><td>0.630000</td><td>8.79</td></tr>
+<tr><td>2026/06/15</td><td>2026/06/16</td><td>&nbsp;</td><td>2026/07/09</td><td>台幣</td><td>0.630000</td><td>8.05</td></tr></table>";
+        var recs = MoneyDjDividends.Parse(MoneyDjDividends.Extract("<div>x</div>" + mdjHtml));
+        Check(recs.Count == 3 && recs[0].ExDate == new DateTime(2026, 6, 16) && recs[2].Amount == 0.47m && recs[2].PayDate == new DateTime(2027, 1, 11) && recs[2].AnnualRate == 8m, "MoneyDJ 配息紀錄解析（以登記日欄為除息交易日）");
+        var ee = new EtfInfo { Code = "X" };
+        var merged = MoneyDjDividends.Merge(new[] { new Dividend(new DateTime(2026, 9, 16), 0.63m), new Dividend(new DateTime(2026, 9, 17), 0.63m) }, recs, new DateTime(2026, 12, 3), ee);
+        Check(merged.Count == 2 && merged.Any(d => d.ExDate == new DateTime(2026, 6, 16)), $"合併：Yahoo 重複去除、補上 Yahoo 缺的 6/16：{merged.Count}");
+        Check(ee.NextExDate == new DateTime(2026, 12, 16) && ee.NextDiv == 0.47m, "已公告未除息 → 下次配息");
+
         var store = new HoldingsStore(Path.Combine(Path.GetTempPath(), "etf-test-" + Guid.NewGuid().ToString("N")));
         store.Save(a); store.Save(b);
         Check(store.Latest("00981A")!.Date == b.Date && store.Previous("00981A", b.Date)!.Date == a.Date, "快照儲存與前一日查詢");
@@ -164,6 +175,12 @@ static class Program
         if (bond != null) { Show(bond); Check(bond.Ret1Y != null && bond.DivCountTtm >= 3, "00679B（上櫃債券）有報酬與配息"); }
         else Check(false, "找不到 00679B");
 
+        var e917 = all.FirstOrDefault(e => e.Code == "00917");
+        if (e917 != null) { Show(e917); Check(e917.DivCountTtm <= 2, $"00917 Yahoo 重複配息已去除：近一年 {e917.DivCountTtm} 次"); }
+        var e981 = all.First(e => e.Code == "00981A"); Show(e981);
+        Console.WriteLine($"    00981A 下次配息：{e981.NextExDate:yyyy/MM/dd} {e981.NextDiv}");
+        Check(all.Count(e => e.NextExDate != null) >= 10, $"有已公告下次配息的 ETF：{all.Count(e => e.NextExDate != null)} 檔");
+        foreach (var x in all.Where(e => e.Ret1M == null)) Console.WriteLine($"    ** 無價格：{x.Code} {x.Name} {x.Market} 上市{x.ListDate}");
         var withPrice = all.Count(e => e.Ret1M != null);
         Check(withPrice > all.Count * 0.9, $"九成以上有報酬率：{withPrice}/{all.Count}");
 

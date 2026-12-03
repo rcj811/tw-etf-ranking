@@ -92,7 +92,6 @@ public static class GridUtil
                     r.Cells[i].Style.ForeColor = d > 0 ? Up : Down;
             }
             r.Tag = x;
-            style?.Invoke(r, x);
             rows.Add(r);
         }
         // 數字欄靠右：依第一筆非空值的型別判斷
@@ -102,6 +101,9 @@ public static class GridUtil
             g.Columns[i].DefaultCellStyle.Alignment = sample is string || sample == null ? DataGridViewContentAlignment.MiddleLeft : DataGridViewContentAlignment.MiddleRight;
         }
         g.Rows.AddRange(rows.ToArray());
+        // 依欄位名稱設定樣式要等列加入表格之後
+        if (style != null)
+            foreach (DataGridViewRow r in g.Rows) style(r, (T)r.Tag!);
         if (keep != null)
             foreach (DataGridViewRow r in g.Rows)
                 if (Equals(r.Tag, keep)) { r.Selected = true; g.CurrentCell = r.Cells[Math.Min(1, r.Cells.Count - 1)]; break; }
@@ -174,6 +176,8 @@ public static class EtfColumns
         new("freq", "配息頻率", e => e.DivFrequency, Width: 64),
         new("lastdiv", "最近配息", e => e.LastDiv, "0.###", Width: 66),
         new("lastex", "最近除息日", e => e.LastExDate, Width: 86),
+        new("nextex", "下次除息日", e => e.NextExDate, Width: 86),
+        new("nextdiv", "下次配息", e => e.NextDiv, "0.###", Width: 66),
         new("fee", "總費用%", e => e.ExpenseRatio, "0.00", false, 64, true),
         new("prem", "折溢價%", e => e.PremiumPct, "0.00", true, 64),
         new("value", "日均成交(百萬)", e => e.AvgValueMillion, "#,0", Width: 96),

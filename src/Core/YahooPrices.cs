@@ -68,7 +68,16 @@ public static class YahooPrices
                 var d = DateTimeOffset.FromUnixTimeSeconds(p.Value.GetProperty("date").GetInt64() + offset).UtcDateTime.Date;
                 if (amt > 0) h.Dividends.Add(new Dividend(d, Math.Round(amt, 4)));
             }
-        h.Dividends = h.Dividends.OrderBy(d => d.ExDate).ToList();
+        h.Dividends = DedupeDividends(h.Dividends);
         return h;
+    }
+
+    /// <summary>Yahoo 偶爾同一次配息出現兩筆（日期差 1~3 天、金額相同），只留第一筆</summary>
+    public static List<Dividend> DedupeDividends(IEnumerable<Dividend> divs)
+    {
+        var res = new List<Dividend>();
+        foreach (var d in divs.OrderBy(d => d.ExDate))
+            if (!res.Any(x => Math.Abs((x.ExDate - d.ExDate).TotalDays) <= 5 && x.Amount == d.Amount)) res.Add(d);
+        return res;
     }
 }

@@ -148,6 +148,7 @@ public class DetailForm : Form
             ("近12月配息（次數）", $"{e.DivTtm:0.###} 元（{e.DivCountTtm} 次，{e.DivFrequency}）"),
             ("殖利率 / 最近一次年化", $"{e.YieldTtm:0.00}% / {e.LastDivYield:0.00}%"),
             ("最近除息", e.LastExDate is DateTime d ? $"{d:yyyy/MM/dd}　{e.LastDiv:0.###} 元" : "—"),
+            ("下次除息（已公告）", e.NextExDate is DateTime nd ? $"{nd:yyyy/MM/dd}　{e.NextDiv:0.###} 元" : "—"),
             ("規模 / 受益人數", $"{e.AumYi:#,0.#} 億 / {e.Holders:#,0} 人"),
             ("經理費 / 總費用率", $"{e.MgmtFee:0.##}% / {e.ExpenseRatio:0.##}%"),
             ("折溢價", e.PremiumPct is decimal pp ? $"{pp:0.00}%" : "—"),
@@ -162,16 +163,21 @@ public class DetailForm : Form
 
     void FillDividends()
     {
+        DividendRecord? Rec(Dividend d) => e.DividendRecords.FirstOrDefault(r => Math.Abs((r.ExDate - d.ExDate).TotalDays) <= 7 && r.Amount == d.Amount);
         var cols = new List<Col<Dividend>>
         {
             new("ex", "除息日", d => d.ExDate, Width: 100),
             new("amt", "配息(元)", d => d.Amount, "0.####", Width: 80),
+            new("pay", "發放日", d => Rec(d)?.PayDate, Width: 100),
             new("px", "除息前收盤", d => PriceBefore(d.ExDate), "0.00", Width: 90),
             new("y", "單次殖利率%", d => PriceBefore(d.ExDate) is decimal p && p > 0 ? (decimal?)Math.Round(d.Amount / p * 100, 2) : null, "0.00", Width: 90),
-            new("yr", "年度", d => d.ExDate.Year.ToString(), Width: 60),
+            new("ar", "年化配息率%", d => Rec(d)?.AnnualRate, "0.00", Width: 90),
+            new("st", "狀態", d => d.ExDate > DateTime.Today ? "已公告" : "", Width: 60),
         };
         GridUtil.BuildColumns(gridDiv, cols);
-        GridUtil.Fill(gridDiv, cols, e.Dividends.OrderByDescending(d => d.ExDate).ToList());
+        var all = e.Dividends.ToList();
+        if (e.NextExDate is DateTime nx && e.NextDiv is decimal nd) all.Add(new Dividend(nx, nd));
+        GridUtil.Fill(gridDiv, cols, all.OrderByDescending(d => d.ExDate).ToList(), (row, d) => { if (d.ExDate > DateTime.Today) row.DefaultCellStyle.ForeColor = Color.FromArgb(180, 90, 0); });
     }
 
     decimal? PriceBefore(DateTime d)

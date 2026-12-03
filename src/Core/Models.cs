@@ -56,6 +56,9 @@ public class EtfInfo
     public DateTime? LastExDate { get; set; }
     public decimal? LastDivYield { get; set; }          // 最近一次配息年化殖利率 %（=單次*次數/價格）
     public List<Dividend> Dividends { get; set; } = new();
+    public DateTime? NextExDate { get; set; }          // 已公告、尚未除息
+    public decimal? NextDiv { get; set; }
+    public List<DividendRecord> DividendRecords { get; set; } = new();   // MoneyDJ 配息紀錄（含發放日、年化配息率）
 
     // 持股
     public DateTime? HoldingsDate { get; set; }
@@ -70,6 +73,9 @@ public class EtfInfo
 
 public record Dividend(DateTime ExDate, decimal Amount);
 
+/// <summary>MoneyDJ 配息紀錄：除息交易日、發放日、金額、年化配息率</summary>
+public record DividendRecord(DateTime ExDate, DateTime? PayDate, decimal Amount, decimal? AnnualRate);
+
 /// <summary>日收盤（含還原收盤）</summary>
 public record PricePoint(DateTime Date, decimal Close, decimal AdjClose);
 
@@ -78,6 +84,9 @@ public class PriceHistory
     public string Code { get; set; } = "";
     public List<PricePoint> Points { get; set; } = new();
     public List<Dividend> Dividends { get; set; } = new();
+    public DateTime? NextExDate { get; set; }          // 已公告、尚未除息
+    public decimal? NextDiv { get; set; }
+    public List<DividendRecord> DividendRecords { get; set; } = new();   // MoneyDJ 配息紀錄（含發放日、年化配息率）
     public DateTime FetchedAt { get; set; }
 }
 

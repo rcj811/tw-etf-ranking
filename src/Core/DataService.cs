@@ -63,7 +63,8 @@ public class DataService
         var list = offline ? await OfflineList(log) : await EtfListSource.GetAsync(CacheDir, log, ct, opt.Force);
         if (list.Count == 0) { log("取不到 ETF 清單"); return; }
 
-        // 0) MoneyDJ 基本資料（上櫃規模、經理人、區域、費用率）
+        var mdjDivs = new Dictionary<string, List<DividendRecord>>(StringComparer.OrdinalIgnoreCase);
+        // 0) MoneyDJ 基本資料＋配息紀錄（上櫃規模、經理人、區域、費用率）
         if (opt.Basic)
         {
             int done = 0, okN = 0;
@@ -71,7 +72,12 @@ public class DataService
             await Task.WhenAll(list.Select(async e =>
             {
                 await semB.WaitAsync(ct);
-                try { if (await MoneyDjBasic.FillAsync(e, CacheDir, ct, opt.Force, offline)) Interlocked.Increment(ref okN); }
+                try
+                {
+                    if (await MoneyDjBasic.FillAsync(e, CacheDir, ct, opt.Force, offline)) Interlocked.Increment(ref okN);
+                    var dv = await MoneyDjDividends.GetAsync(e, CacheDir, ct, opt.Force, offline);
+                    if (dv != null) lock (mdjDivs) mdjDivs[e.Code] = dv;
+                }
                 catch (OperationCanceledException) { throw; }
                 catch (Exception ex) { if (!offline) log($"{e.Code} 基本資料失敗：{ex.Message}"); }
                 finally { semB.Release(); if (!offline) progress(Interlocked.Increment(ref done), list.Count); }
@@ -96,6 +102,8 @@ public class DataService
                         if (File.Exists(file)) h = YahooPrices.Parse(await File.ReadAllTextAsync(file, ct));
                     }
                     else h = await YahooPrices.GetAsync(e, CacheDir, ct, opt.Force);
+                    mdjDivs.TryGetValue(e.Code, out var mdv);
+                    if (h != null && mdv != null) h.Dividends = MoneyDjDividends.Merge(h.Dividends, mdv, DateTime.Today, e);
                     if (h != null && h.Points.Count > 1)
                     {
                         lock (Prices) Prices[e.Code] = h;
@@ -104,7 +112,11 @@ public class DataService
                         Metrics.Apply(e, h);
                         if (e.Close == null) e.Close = listClose;
                     }
-                    else Interlocked.Increment(ref fail);
+                    else
+                    {
+                        Interlocked.Increment(ref fail);
+                        if (mdv != null) { e.Dividends = MoneyDjDividends.Merge(Array.Empty<Dividend>(), mdv, DateTime.Today, e); Metrics.ApplyDividends(e); }
+                    }
                 }
                 catch (OperationCanceledException) { throw; }
                 catch (Exception ex) { Interlocked.Increment(ref fail); if (!offline) log($"{e.Code} 價格失敗：{ex.Message}"); }
