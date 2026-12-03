@@ -27,15 +27,20 @@ public class DetailForm : Form
     public int HoldingRows => gridHold.Rows.Count;
     public int DividendRows => gridDiv.Rows.Count;
 
-    public DetailForm(DataService ds, EtfInfo e)
+    readonly float fontSize;
+    HoldingsSnapshot? lastSnap;
+    bool holdHooked, divHooked;
+
+    public DetailForm(DataService ds, EtfInfo e, float fontSize = FontScaler.Default)
     {
-        this.ds = ds; this.e = e;
+        this.ds = ds; this.e = e; this.fontSize = fontSize;
         Text = $"{e.Code} {e.Name} — 明細";
         Font = new Font("Microsoft JhengHei UI", 9.5f);
         Width = 1400; Height = 860;
         WindowState = FormWindowState.Maximized;
         StartPosition = FormStartPosition.CenterParent;
         BuildUi();
+        FontScaler.Init(this, fontSize);
         Shown += async (_, _) => await LoadAsync();
     }
 
@@ -175,6 +180,7 @@ public class DetailForm : Form
             new("st", "狀態", d => d.ExDate > DateTime.Today ? "已公告" : "", Width: 60),
         };
         GridUtil.BuildColumns(gridDiv, cols);
+        if (!divHooked) { divHooked = true; GridUtil.MakeSortable(gridDiv, cols, () => e.Dividends, FillDividends); }
         var all = e.Dividends.ToList();
         if (e.NextExDate is DateTime nx && e.NextDiv is decimal nd) all.Add(new Dividend(nx, nd));
         GridUtil.Fill(gridDiv, cols, all.OrderByDescending(d => d.ExDate).ToList(), (row, d) => { if (d.ExDate > DateTime.Today) row.DefaultCellStyle.ForeColor = Color.FromArgb(180, 90, 0); });
@@ -188,6 +194,7 @@ public class DetailForm : Form
 
     void FillHoldings(HoldingsSnapshot? snap)
     {
+        lastSnap = snap;
         if (snap == null) { lblHold.Text = "查無持股資料"; return; }
         var prev = ds.Store.Previous(e.Code, snap.Date);
         var ch = HoldingsAnalyzer.Diff(prev, snap);
@@ -203,6 +210,7 @@ public class DetailForm : Form
             new("shd", "股數增減", c => prev == null || c.Kind == ChangeKind.不變 ? null : c.ShareDiff, "+#,0;-#,0;0", true, 100),
         };
         GridUtil.BuildColumns(gridHold, cols);
+        if (!holdHooked) { holdHooked = true; GridUtil.MakeSortable(gridHold, cols, () => ch, () => FillHoldings(lastSnap), "w", true); }
         var items = ch.OrderBy(c => c.Kind == ChangeKind.剔除 ? 1 : 0).ThenByDescending(c => c.NewWeight ?? 0).ToList();
         GridUtil.Fill(gridHold, cols, items, (row, c) =>
         {

@@ -59,6 +59,40 @@ public static class GridUtil
         typeof(DataGridView).GetProperty("DoubleBuffered", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)?.SetValue(g, true);
     }
 
+    // ---------- 排序狀態與前 10 名顏色 ----------
+    public class SortState { public string? Key; public bool Desc = true; public bool External; }
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<DataGridView, SortState> States = new();
+    public static SortState State(DataGridView g) => States.GetValue(g, _ => new SortState());
+
+    /// <summary>前 10 名底色：金、銀、銅，4~10 名淡黃</summary>
+    public static readonly Color[] TopColors =
+    {
+        Color.FromArgb(255, 214, 92), Color.FromArgb(214, 220, 232), Color.FromArgb(238, 196, 150),
+        Color.FromArgb(255, 243, 196), Color.FromArgb(255, 243, 196), Color.FromArgb(255, 243, 196), Color.FromArgb(255, 243, 196),
+        Color.FromArgb(255, 243, 196), Color.FromArgb(255, 243, 196), Color.FromArgb(255, 243, 196),
+    };
+
+    /// <summary>點欄位標題排序（再點一次反向），refill 會重新呼叫 Fill</summary>
+    public static void MakeSortable<T>(DataGridView g, IList<Col<T>> cols, Func<IEnumerable<T>> source, Action refill, string? defaultKey = null, bool defaultDesc = true)
+    {
+        var st = State(g);
+        st.Key = defaultKey; st.Desc = defaultDesc;
+        g.ColumnHeaderMouseClick += (_, e) =>
+        {
+            if (e.Button != MouseButtons.Left || e.ColumnIndex < 0 || e.ColumnIndex >= cols.Count) return;
+            var c = cols[e.ColumnIndex];
+            if (c.Key is "rank" or "#") return;
+            if (st.Key == c.Key) st.Desc = !st.Desc;
+            else
+            {
+                st.Key = c.Key;
+                var sample = source().Select(c.Get).FirstOrDefault(v => v != null && !(v is string s0 && s0 == ""));
+                st.Desc = !c.AscDefault && sample is not string;
+            }
+            refill();
+        };
+    }
+
     public static void BuildColumns<T>(DataGridView g, IEnumerable<Col<T>> cols)
     {
         g.Columns.Clear();
@@ -66,7 +100,7 @@ public static class GridUtil
         {
             var col = new DataGridViewTextBoxColumn
             {
-                Name = c.Key, HeaderText = c.Header, Width = c.Width,
+                Name = c.Key, HeaderText = c.Header, Width = (int)Math.Round(c.Width * g.Font.Size / FontScaler.Default),
                 SortMode = DataGridViewColumnSortMode.Programmatic,
             };
             g.Columns.Add(col);
@@ -77,6 +111,9 @@ public static class GridUtil
     public static void Fill<T>(DataGridView g, IList<Col<T>> cols, IEnumerable<T> itemsIn, Action<DataGridViewRow, T>? style = null)
     {
         var items = itemsIn as IList<T> ?? itemsIn.ToList();
+        var st = State(g);
+        var sortCol = st.Key == null ? null : cols.FirstOrDefault(c => c.Key == st.Key);
+        if (sortCol != null && !st.External) items = Sort(items, sortCol, st.Desc).ToList();
         g.SuspendLayout();
         var keep = g.CurrentRow?.Tag;
         int firstRow = g.Rows.Count > 0 ? g.FirstDisplayedScrollingRowIndex : 0;
@@ -105,6 +142,26 @@ public static class GridUtil
         // 依欄位名稱設定樣式要等列加入表格之後
         if (style != null)
             foreach (DataGridViewRow r in g.Rows) style(r, (T)r.Tag!);
+        // 排序後前 10 名依名次上色；排序欄加粗
+        foreach (DataGridViewColumn c in g.Columns) c.HeaderCell.SortGlyphDirection = SortOrder.None;
+        if (sortCol != null && g.Columns[sortCol.Key] is DataGridViewColumn scol)
+        {
+            scol.HeaderCell.SortGlyphDirection = st.Desc ? SortOrder.Descending : SortOrder.Ascending;
+            int si = scol.Index, n = 0;
+            var bold = new Font(g.Font, FontStyle.Bold);
+            foreach (DataGridViewRow r in g.Rows)
+            {
+                if (n >= 10) break;
+                var v = sortCol.Get((T)r.Tag!);
+                if (v == null || (v is string sv && sv == "")) continue;
+                var color = TopColors[n];
+                if (r.DefaultCellStyle.BackColor.IsEmpty) r.DefaultCellStyle.BackColor = color;
+                r.Cells[si].Style.BackColor = color;
+                r.Cells[si].Style.Font = bold;
+                if (g.Columns.Contains("rank")) { r.Cells["rank"].Style.BackColor = color; r.Cells["rank"].Style.Font = bold; }
+                n++;
+            }
+        }
         if (keep != null)
             foreach (DataGridViewRow r in g.Rows)
                 if (Equals(r.Tag, keep)) { r.Selected = true; g.CurrentCell = r.Cells[Math.Min(1, r.Cells.Count - 1)]; break; }

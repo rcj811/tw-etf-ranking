@@ -26,6 +26,11 @@ public class MainForm : Form
     readonly CheckBox chkPassive = new() { Text = "含被動式持股（成分股反查用，較慢）", AutoSize = true };
     readonly Button btnStop = new() { Text = "停止", AutoSize = true, Enabled = false };
     readonly Button btnHelp = new() { Text = "說明 / 資料來源", AutoSize = true };
+    readonly Button btnFontDown = new() { Text = "A－", AutoSize = true };
+    readonly Button btnFontUp = new() { Text = "A＋", AutoSize = true };
+    readonly Button btnFontReset = new() { Text = "預設", AutoSize = true };
+    readonly Label lblFont = new() { AutoSize = true, Padding = new Padding(0, 7, 0, 0) };
+    float fontSize = FontScaler.Default;
     readonly TabControl tabs = new() { Dock = DockStyle.Fill };
 
     // ---- 排行榜 ----
@@ -74,6 +79,7 @@ public class MainForm : Form
     readonly Label lblWho = new() { AutoSize = true, Padding = new Padding(0, 7, 0, 0) };
     readonly DataGridView gridWho = new();
     List<Col<(EtfInfo Etf, DateTime Date, Holding H)>> whoCols = new();
+    List<(EtfInfo Etf, DateTime Date, Holding H)> whoRows = new();
 
     // ---- 狀態列 ----
     readonly ToolStripStatusLabel lblStatus = new() { Spring = true, TextAlign = ContentAlignment.MiddleLeft };
@@ -91,6 +97,8 @@ public class MainForm : Form
         WindowState = FormWindowState.Maximized;
         StartPosition = FormStartPosition.CenterScreen;
         BuildUi();
+        foreach (var g in new[] { grid, gridAct, gridChg, gridCons, gridWho }) HookCtrlWheel(g);
+        SetFontSize(settings.FontSize <= 0 ? FontScaler.Default : settings.FontSize);
         Shown += async (_, _) => { if (smoke) await SmokeTest(); else await StartupAsync(); };
         FormClosing += (_, _) => { cts?.Cancel(); SaveSettings(); };
     }
@@ -103,7 +111,18 @@ public class MainForm : Form
     {
         var top = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(4), WrapContents = true };
         chkPassive.Checked = settings.PassiveHoldings;
-        top.Controls.AddRange(new Control[] { btnUpdate, btnStop, chkForce, chkPassive, Sep(), btnHelp });
+        top.Controls.AddRange(new Control[] { btnUpdate, btnStop, chkForce, chkPassive, Sep(), L("字體"), btnFontDown, lblFont, btnFontUp, btnFontReset, Sep(), btnHelp });
+        btnFontDown.Click += (_, _) => SetFontSize(fontSize - 1);
+        btnFontUp.Click += (_, _) => SetFontSize(fontSize + 1);
+        btnFontReset.Click += (_, _) => SetFontSize(FontScaler.Default);
+        KeyPreview = true;
+        KeyDown += (_, e) =>
+        {
+            if (!e.Control) return;
+            if (e.KeyCode is Keys.Oemplus or Keys.Add) { SetFontSize(fontSize + 1); e.Handled = true; }
+            else if (e.KeyCode is Keys.OemMinus or Keys.Subtract) { SetFontSize(fontSize - 1); e.Handled = true; }
+            else if (e.KeyCode is Keys.D0 or Keys.NumPad0) { SetFontSize(FontScaler.Default); e.Handled = true; }
+        };
 
         var status = new StatusStrip();
         status.Items.AddRange(new ToolStripItem[] { lblStatus, progress, lblCount });
@@ -184,7 +203,7 @@ public class MainForm : Form
         btnExport.Click += (_, _) => GridUtil.ExportCsv(this, $"ETF排行_{DateTime.Today:yyyyMMdd}.csv", cols, shown);
 
         var tip = new Label { Dock = DockStyle.Bottom, Height = 22, ForeColor = Color.DimGray, Padding = new Padding(6, 3, 0, 0),
-            Text = "報酬率為「含息總報酬」（配息再投入），依 Yahoo 日收盤與除息紀錄計算；殖利率＝近 12 個月配息 ÷ 收盤價。雙擊列可看走勢圖、配息、全部持股。" };
+            Text = "報酬率為「含息總報酬」（配息再投入），依 Yahoo 日收盤與除息紀錄計算；殖利率＝近 12 個月配息 ÷ 收盤價。雙擊列可看走勢圖、配息、全部持股。　點欄位標題排序，前 10 名依名次上色（金/銀/銅/黃）；字體可用 A－/A＋ 或 Ctrl＋滾輪調整。" };
         page.Controls.Add(grid);
         page.Controls.Add(tip);
         page.Controls.Add(bar);
@@ -208,6 +227,7 @@ public class MainForm : Form
             new("mgr", "經理人", e => e.Manager, Width: 64),
         };
         GridUtil.BuildColumns(gridAct, actCols);
+        GridUtil.MakeSortable(gridAct, actCols, () => gridAct.Rows.Cast<DataGridViewRow>().Select(r => (EtfInfo)r.Tag!), FillActiveList, "aum", true);
         gridAct.SelectionChanged += (_, _) => { if (gridAct.CurrentRow?.Tag is EtfInfo e && e != curActive) ShowActive(e); };
         gridAct.CellDoubleClick += (_, e) => { if (e.RowIndex >= 0 && gridAct.Rows[e.RowIndex].Tag is EtfInfo x) OpenDetail(x); };
         chkActTw.Checked = settings.ActiveTwOnly;
@@ -233,6 +253,7 @@ public class MainForm : Form
             new("osh", "前次股數", c => c.OldShares, "#,0", Width: 100),
         };
         GridUtil.BuildColumns(gridChg, chgCols);
+        GridUtil.MakeSortable(gridChg, chgCols, () => curChanges, FillChanges);
         var rightBar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(4) };
         rightBar.Controls.AddRange(new Control[] { L("持股日期"), cboDate, L("比較對象"), cboCompare, chkOnlyChg, btnActOpen });
         cboDate.SelectedIndexChanged += (_, _) => { if (!fillingDates) RefreshChanges(); };
@@ -279,7 +300,13 @@ public class MainForm : Form
         var btnExp = new Button { Text = "匯出 CSV", AutoSize = true };
         bar.Controls.AddRange(new Control[] { chkConsTw, L("排序"), cboConsSort, btnExp, lblCons });
         chkConsTw.CheckedChanged += (_, _) => FillConsensus();
-        cboConsSort.SelectedIndexChanged += (_, _) => FillConsensus();
+        cboConsSort.SelectedIndexChanged += (_, _) =>
+        {
+            var st = GridUtil.State(gridCons);
+            (st.Key, st.Desc) = cboConsSort.SelectedIndex switch { 1 => ("mv", true), 2 => ("sum", true), 3 => ("net", true), 4 => ("net", false), _ => ("cnt", true) };
+            FillConsensus();
+        };
+        GridUtil.MakeSortable(gridCons, consCols, () => consRows, FillConsensus, "cnt", true);
         btnExp.Click += (_, _) => GridUtil.ExportCsv(this, $"主動式共識股_{DateTime.Today:yyyyMMdd}.csv", consCols, consRows);
         gridCons.CellDoubleClick += (_, e) =>
         {
@@ -311,6 +338,7 @@ public class MainForm : Form
             new("stock", "成分股", x => $"{x.H.Code} {x.H.Name}", Width: 160),
         };
         GridUtil.BuildColumns(gridWho, whoCols);
+        GridUtil.MakeSortable(gridWho, whoCols, () => whoRows, RunWho, "w", true);
         var bar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(4) };
         bar.Controls.AddRange(new Control[] { L("股票"), txtWho, btnWho, Sep(), btnWhoDl, lblWho });
         btnWho.Click += (_, _) => RunWho();
@@ -401,13 +429,14 @@ public class MainForm : Form
         if (numTop.Value > 0) list = list.Take((int)numTop.Value).ToList();
         shown = list;
         var expect = DataService.LastTradingDay(DateTime.Now);
+        var gst = GridUtil.State(grid);
+        gst.External = true; gst.Key = sortKey; gst.Desc = sortDesc;
         GridUtil.Fill(grid, cols, shown, (row, e) =>
         {
             if (e.IsActive) row.Cells["mgr"].Style.ForeColor = Color.FromArgb(150, 60, 0);
             if (e.IsActive && e.HoldingsDate is DateTime hd && hd < expect.AddDays(-3)) row.Cells["hdate"].Style.BackColor = Color.FromArgb(255, 228, 196);
         });
-        foreach (DataGridViewColumn c in grid.Columns) c.HeaderCell.SortGlyphDirection = SortOrder.None;
-        if (grid.Columns[sortKey] is DataGridViewColumn sc) { sc.HeaderCell.SortGlyphDirection = sortDesc ? SortOrder.Descending : SortOrder.Ascending; sc.DefaultCellStyle.BackColor = Color.FromArgb(255, 252, 230); }
+        if (grid.Columns[sortKey] is DataGridViewColumn sc) sc.DefaultCellStyle.BackColor = Color.FromArgb(255, 252, 230);
         foreach (DataGridViewColumn c in grid.Columns) if (c.Name != sortKey) c.DefaultCellStyle.BackColor = Color.Empty;
         lblCount.Text = $"排行榜 {shown.Count} / 全部 {ds.Etfs.Count} 檔";
     }
@@ -509,14 +538,10 @@ public class MainForm : Form
     {
         var subset = ds.Etfs.Where(e => e.IsActive && (!chkConsTw.Checked || e.Region is "台灣" or "")).ToList();
         var rows = ds.ActiveConsensus(subset);
-        rows = cboConsSort.SelectedIndex switch
-        {
-            1 => rows.OrderByDescending(r => r.MarketValueYi ?? 0).ToList(),
-            2 => rows.OrderByDescending(r => r.WeightSum).ToList(),
-            3 => rows.OrderByDescending(r => r.NewCount + r.AddCount - r.CutCount - r.RemovedCount).ThenByDescending(r => r.EtfCount).ToList(),
-            4 => rows.OrderBy(r => r.NewCount + r.AddCount - r.CutCount - r.RemovedCount).ThenByDescending(r => r.EtfCount).ToList(),
-            _ => rows,
-        };
+        var st = GridUtil.State(gridCons);
+        st.External = true;   // 自行排序，名次欄才會正確
+        var sc = consCols.FirstOrDefault(c => c.Key == st.Key);
+        if (sc != null) rows = GridUtil.Sort(rows, sc, st.Desc).ToList();
         consRows = rows;
         var withData = subset.Count(e => ds.Store.Latest(e.Code) != null);
         lblCons.Text = $"　統計 {withData} 檔主動式 ETF、{rows.Count} 檔股票";
@@ -535,6 +560,7 @@ public class MainForm : Form
         var q = txtWho.Text.Trim();
         if (q == "") return;
         var res = ds.WhoHolds(q);
+        whoRows = res;
         int total = ds.Etfs.Count(e => ds.Store.Latest(e.Code) != null);
         lblWho.Text = $"　{res.Count} 檔 ETF 持有（已下載持股的 ETF：{total}/{ds.Etfs.Count} 檔；被動式需勾「含被動式持股」或按下載）";
         GridUtil.Fill(gridWho, whoCols, res);
@@ -543,7 +569,7 @@ public class MainForm : Form
     // ===================== 其他 =====================
     void OpenDetail(EtfInfo e)
     {
-        var f = new DetailForm(ds, e);
+        var f = new DetailForm(ds, e, fontSize);
         f.Show(this);
     }
 
@@ -553,6 +579,31 @@ public class MainForm : Form
     }
 
     void SetStatus(string s) { lblStatus.Text = s; Log(s); }
+
+    /// <summary>調整整個視窗字體（A－/A＋、Ctrl＋滾輪、Ctrl＋加減號、Ctrl+0 還原）</summary>
+    public void SetFontSize(float size)
+    {
+        size = Math.Clamp(size, FontScaler.Min, FontScaler.Max);
+        FontScaler.Apply(this, fontSize, size);
+        fontSize = size;
+        settings.FontSize = size;
+        lblFont.Text = size.ToString("0.#");
+        btnFontDown.Enabled = size > FontScaler.Min;
+        btnFontUp.Enabled = size < FontScaler.Max;
+        if (ds.Etfs.Count > 0) RefreshAll(); // 重新填表，粗體與前 10 名樣式跟著新字體
+    }
+
+    public float CurrentFontSize => fontSize;
+
+    void HookCtrlWheel(DataGridView g)
+    {
+        g.MouseWheel += (_, e) =>
+        {
+            if ((ModifierKeys & Keys.Control) == 0) return;
+            SetFontSize(fontSize + (e.Delta > 0 ? 1 : -1));
+            if (e is System.ComponentModel.HandledMouseEventArgs h) h.Handled = true;
+        };
+    }
 
     void OnUi(Action a) { if (InvokeRequired) BeginInvoke(a); else a(); }
 
@@ -595,7 +646,9 @@ public class MainForm : Form
 【排行說明】
 • 報酬率皆為含息總報酬（配息再投入）。上市未滿該期間者不列出。
 • 殖利率＝近 12 個月配息合計 ÷ 收盤價；單次年化＝最近一次配息 × 每年次數 ÷ 收盤價。
-• 點欄位標題可依任一欄排序；雙擊 ETF 開啟明細（走勢圖、配息紀錄、全部持股）。
+• 每個表格都可點欄位標題排序（再點一次反向），排序後前 10 名依名次上色：第1名金、第2名銀、第3名銅、4~10 名淡黃，排序欄加粗。
+• 字體大小：上方 A－ / A＋（或 Ctrl＋滾輪、Ctrl＋加減號，Ctrl＋0 還原），會記住設定。
+• 雙擊 ETF 開啟明細（走勢圖、配息紀錄、全部持股）。
 
 本程式資料僅供參考，不構成投資建議。", "說明 / 資料來源", MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
@@ -626,6 +679,16 @@ public class MainForm : Form
             Ck(grid.Rows.Count > 250, $"排行榜列數 {grid.Rows.Count}");
             Ck(grid.Rows.Count > 0 && grid.Rows[0].Cells["r1y"].Value is string v && v != "", "預設依近1年報酬排行，第一名有數值");
             Shot("1_rank_1y");
+            Ck(grid.Rows[0].DefaultCellStyle.BackColor == GridUtil.TopColors[0] && grid.Rows[2].DefaultCellStyle.BackColor == GridUtil.TopColors[2], "排行前 3 名金銀銅色");
+            var r1yIdx = grid.Columns["aum"]!.Index;
+            typeof(DataGridView).GetMethod("OnColumnHeaderMouseClick", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                .Invoke(grid, new object[] { new DataGridViewCellMouseEventArgs(r1yIdx, -1, 0, 0, new MouseEventArgs(MouseButtons.Left, 1, 0, 0, 0)) });
+            Ck((grid.Rows[0].Tag as EtfInfo)?.Code == "0050", "點「規模」標題 → 0050 第一");
+            SetFontSize(13);
+            Ck(Math.Abs(grid.Font.Size - 13) < 0.01 && grid.Rows[0].Height >= 30 && Math.Abs(grid.ColumnHeadersDefaultCellStyle.Font.Size - 13) < 0.01, $"字體放大到 13：列高 {grid.Rows[0].Height}");
+            Shot("1b_font_13");
+            SetFontSize(FontScaler.Default);
+            Ck(Math.Abs(grid.Font.Size - FontScaler.Default) < 0.01 && grid.Rows[0].Height == 24, "字體還原");
             cboRank.SelectedIndex = Array.FindIndex(EtfColumns.Rankings, r => r.Key == "yield");
             cboCat.SelectedItem = "台股";
             Ck(grid.Rows.Count > 20, "台股 ETF 殖利率排行");
@@ -650,6 +713,14 @@ public class MainForm : Form
 
             tabs.SelectedIndex = 2; Application.DoEvents();
             Ck(gridCons.Rows.Count > 30, $"共識股 {gridCons.Rows.Count} 檔");
+            Ck(gridCons.Rows[0].DefaultCellStyle.BackColor == GridUtil.TopColors[0] && gridCons.Rows[9].DefaultCellStyle.BackColor == GridUtil.TopColors[9]
+               && gridCons.Rows[10].DefaultCellStyle.BackColor.IsEmpty, "共識股前 10 名有顏色、第 11 名沒有");
+            // 點「估計持有金額」標題排序
+            var mvIdx = gridCons.Columns["mv"]!.Index;
+            typeof(DataGridView).GetMethod("OnColumnHeaderMouseClick", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                .Invoke(gridCons, new object[] { new DataGridViewCellMouseEventArgs(mvIdx, -1, 0, 0, new MouseEventArgs(MouseButtons.Left, 1, 0, 0, 0)) });
+            var mv = gridCons.Rows.Cast<DataGridViewRow>().Take(5).Select(r => ((ConsensusRow)r.Tag!).MarketValueYi ?? 0).ToList();
+            Ck(mv.SequenceEqual(mv.OrderByDescending(x => x)) && (string)gridCons.Rows[0].Cells["rank"].Value! == "1", $"點欄位標題依估計金額排序：{string.Join(",", mv)}");
             Shot("7_consensus");
 
             tabs.SelectedIndex = 3; txtWho.Text = "2330"; RunWho(); Application.DoEvents();
@@ -658,7 +729,7 @@ public class MainForm : Form
             tabs.SelectedIndex = 0;
 
             var e50 = ds.Etfs.First(e => e.Code == "0050");
-            var df = new DetailForm(ds, e50);
+            var df = new DetailForm(ds, e50, fontSize);
             df.Show(this);
             await df.LoadedTask;
             Application.DoEvents();
@@ -668,7 +739,7 @@ public class MainForm : Form
             df.Close();
             if (big != null)
             {
-                var d2 = new DetailForm(ds, big); d2.Show(this); await d2.LoadedTask; Application.DoEvents();
+                var d2 = new DetailForm(ds, big, fontSize); d2.Show(this); await d2.LoadedTask; Application.DoEvents();
                 d2.SaveShot(Path.Combine(outDir, "10_detail_00981A.png")); d2.Close();
             }
         }

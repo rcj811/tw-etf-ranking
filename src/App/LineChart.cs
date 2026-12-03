@@ -32,8 +32,8 @@ public class LineChart : Control
         var g = pe.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.Clear(BackColor);
-        using var font = new Font("Microsoft JhengHei UI", 9f);
-        using var bold = new Font("Microsoft JhengHei UI", 10f, FontStyle.Bold);
+        using var font = new Font(Font.FontFamily, Font.Size);
+        using var bold = new Font(Font.FontFamily, Font.Size + 1, FontStyle.Bold);
         g.DrawString(Title, bold, Brushes.Black, 8, 6);
         if (Data.Count == 0) { g.DrawString("無資料", font, Brushes.Gray, Width / 2 - 20, Height / 2); return; }
 
@@ -84,7 +84,7 @@ public class LineChart : Control
             g.FillRectangle(b, lx, ly + 5, 14, 4);
             var txt = $"{s.Name}  {s.Points[^1].Y:0.0}{YSuffix}";
             g.DrawString(txt, font, Brushes.Black, lx + 18, ly);
-            ly += 18;
+            ly += font.Height + 2;
         }
 
         // 滑鼠十字線

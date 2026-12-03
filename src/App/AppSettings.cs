@@ -14,6 +14,7 @@ public class AppSettings
     public int TopN { get; set; }
     public bool PassiveHoldings { get; set; }
     public bool ActiveTwOnly { get; set; }
+    public float FontSize { get; set; } = 9.5f;
 
     static string FilePath => Path.Combine(DataService.DefaultRoot(), "settings.json");
 
