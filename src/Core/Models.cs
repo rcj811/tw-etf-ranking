@@ -15,6 +15,18 @@ public class EtfInfo
     public string Index { get; set; } = "";             // 標的指數（主動式為空）
     public string ListDate { get; set; } = "";
     public bool IsActive => Code.EndsWith("A", StringComparison.OrdinalIgnoreCase) || Category.Contains("主動");
+    public bool HighDividend { get; set; }
+    public string ManagerType => IsActive ? "主動" : "被動";
+
+    // MoneyDJ 基本資料
+    public string Manager { get; set; } = "";          // 經理人
+    public string Region { get; set; } = "";           // 投資區域
+    public string AssetClass { get; set; } = "";       // 投資標的（股票型/債券型…）
+    public decimal? ExpenseRatio { get; set; }         // 總管理費用 %
+    public decimal? MgmtFee { get; set; }              // 經理費 %
+    public decimal? PremiumPct { get; set; }           // 折溢價 %
+    public int? ConstituentCount { get; set; }         // 成分股數
+    public string Website { get; set; } = "";          // 投信官網商品頁
 
     public decimal? Close { get; set; }
     public decimal? AumYi { get; set; }                 // 資產規模（億元）

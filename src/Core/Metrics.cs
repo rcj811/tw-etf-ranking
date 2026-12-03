@@ -13,7 +13,14 @@ public static class Metrics
         var pts = h.Points.Where(p => p.Close > 0).OrderBy(p => p.Date).ToList();
         var res = new List<(DateTime, double)>(pts.Count);
         if (pts.Count == 0) return res;
-        var divByDate = h.Dividends.GroupBy(d => d.ExDate.Date).ToDictionary(g => g.Key, g => g.Sum(x => x.Amount));
+        // 配息歸到「除息日當天或之後第一個交易日」
+        var divByDate = new Dictionary<DateTime, decimal>();
+        foreach (var d in h.Dividends)
+        {
+            var t = pts.FirstOrDefault(p => p.Date >= d.ExDate.Date);
+            if (t == null) continue;
+            divByDate[t.Date] = divByDate.GetValueOrDefault(t.Date) + d.Amount;
+        }
         double idx = 1;
         res.Add((pts[0].Date, idx));
         for (int i = 1; i < pts.Count; i++)
