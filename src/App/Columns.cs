@@ -121,7 +121,7 @@ public static class GridUtil
         var rows = new List<DataGridViewRow>();
         foreach (var x in items)
         {
-            var r = new DataGridViewRow();
+            var r = new DataGridViewRow { Height = g.RowTemplate.Height };
             r.CreateCells(g);
             for (int i = 0; i < cols.Count; i++)
             {
