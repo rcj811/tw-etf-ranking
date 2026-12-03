@@ -601,7 +601,7 @@ public class MainForm : Form
         {
             if ((ModifierKeys & Keys.Control) == 0) return;
             SetFontSize(fontSize + (e.Delta > 0 ? 1 : -1));
-            if (e is System.ComponentModel.HandledMouseEventArgs h) h.Handled = true;
+            if (e is HandledMouseEventArgs h) h.Handled = true;
         };
     }
 
