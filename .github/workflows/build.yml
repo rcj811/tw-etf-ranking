@@ -55,7 +55,7 @@ jobs:
           if ($p.ExitCode -ne 0) { exit 1 }
 
       - name: Save screenshots to branch
-        if: always() && hashFiles('src/App/App.csproj') != ''
+        if: always()
         run: |
           SRC="$LOCALAPPDATA/TwEtfRanking"
           mkdir -p /tmp/shots && cp "$SRC"/screenshots/*.png "$SRC"/smoketest.log /tmp/shots/ 2>/dev/null || true
