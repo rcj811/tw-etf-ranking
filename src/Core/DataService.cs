@@ -27,6 +27,10 @@ public class DataService
     readonly HoldingsFetcher fetcher = HoldingsFetcher.Default();
 
     public List<EtfInfo> Etfs { get; private set; } = new();
+    public EtfRegistry Registry { get; }
+    /// <summary>本次更新新出現／消失的 ETF</summary>
+    public List<EtfRegistry.Entry> NewEtfs { get; private set; } = new();
+    public List<EtfRegistry.Entry> GoneEtfs { get; private set; } = new();
     public Dictionary<string, PriceHistory> Prices { get; } = new(StringComparer.OrdinalIgnoreCase);
 
     public DataService(string? root = null)
@@ -34,6 +38,7 @@ public class DataService
         Root = root ?? DefaultRoot();
         Directory.CreateDirectory(Root);
         Store = new HoldingsStore(Path.Combine(Root, "holdings"));
+        Registry = new EtfRegistry(Path.Combine(Root, "etf_registry.json"));
     }
 
     public static string DefaultRoot() =>
@@ -136,6 +141,16 @@ public class DataService
         Etfs = list;
         if (offline) return;
 
+        // ETF 名冊：新上市／消失（清單至少要有 200 檔才比對，避免來源暫時失敗誤判為大量下市）
+        if (list.Count >= 200)
+        {
+            var (added, removed) = Registry.Update(list, DateTime.Today);
+            NewEtfs = Registry.RecentlyAdded(DateTime.Today, 30);
+            GoneEtfs = Registry.RecentlyRemoved(DateTime.Today, 30);
+            foreach (var a in added) log($"★ 新增 ETF：{a.Code} {a.Name}");
+            foreach (var r in removed) log($"★ ETF 不在清單（下市或暫停）：{r.Code} {r.Name}");
+        }
+
         // 3) 下載持股
         var targets = list.Where(e => (opt.ActiveHoldings && e.IsActive) || opt.PassiveHoldings).ToList();
         if (targets.Count > 0) await UpdateHoldingsAsync(targets, opt, log, progress, ct);
@@ -161,7 +176,8 @@ public class DataService
             {
                 var latest = Store.Latest(e.Code);
                 // 已有最近營業日的資料就不重抓（主動式）；被動式一週內不重抓
-                if (!opt.Force && latest != null && (latest.Date >= expect || DateTime.Now - latest.FetchedAt < TimeSpan.FromHours(e.IsActive ? 2 : 12)))
+                // 已有最近營業日資料就不重抓；還沒更新到的，每小時最多重抓一次
+                if (!opt.Force && latest != null && (latest.Date >= expect || DateTime.Now - latest.FetchedAt < TimeSpan.FromHours(1)))
                 { Interlocked.Increment(ref ok); return; }
                 var (snap, l) = await fetcher.GetAsync(e, ct, e.IsActive ? expect : null);
                 if (snap != null)
@@ -199,6 +215,19 @@ public class DataService
         if (now == null) return (null, null, new());
         var prev = compareTo is DateTime c ? Store.Load(etf, c) : Store.Previous(etf, now.Date);
         return (now, prev, HoldingsAnalyzer.Diff(prev, now));
+    }
+
+    /// <summary>全部 ETF（主動＋被動）最新一份 vs 前一份的異動明細</summary>
+    public List<(EtfInfo Etf, DateTime Date, DateTime PrevDate, HoldingChange C)> AllChanges(IEnumerable<EtfInfo>? subset = null)
+    {
+        var res = new List<(EtfInfo, DateTime, DateTime, HoldingChange)>();
+        foreach (var e in subset ?? Etfs)
+        {
+            var (n, p, ch) = ActiveChanges(e.Code);
+            if (n == null || p == null) continue;
+            foreach (var c in ch.Where(c => c.Kind != ChangeKind.不變)) res.Add((e, n.Date, p.Date, c));
+        }
+        return res;
     }
 
     public List<ConsensusRow> ActiveConsensus(IEnumerable<EtfInfo>? subset = null)

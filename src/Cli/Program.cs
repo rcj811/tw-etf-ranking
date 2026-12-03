@@ -102,6 +102,17 @@ static class Program
         var p3 = S(new DateTime(2026, 12, 3), ("A", 990), ("B", 1980), ("C", 2970), ("D", 3960));
         Check(HoldingsAnalyzer.Diff(p1, p3).All(x => x.Kind == ChangeKind.不變), "贖回 1% 同比例減少 → 全部不變");
 
+        Console.WriteLine("== ETF 名冊 ==");
+        var regFile = Path.Combine(Path.GetTempPath(), "reg-" + Guid.NewGuid().ToString("N") + ".json");
+        var reg = new EtfRegistry(regFile);
+        var l1 = new[] { new EtfInfo { Code = "0050", Name = "台灣50" }, new EtfInfo { Code = "0056", Name = "高股息" } };
+        var r1 = reg.Update(l1, new DateTime(2026, 12, 1));
+        Check(r1.Added.Count == 0 && r1.Removed.Count == 0, "第一次建立名冊：不算新增");
+        var r2 = new EtfRegistry(regFile).Update(new[] { l1[0], new EtfInfo { Code = "00999A", Name = "新主動" } }, new DateTime(2026, 12, 2));
+        Check(r2.Added.Count == 1 && r2.Added[0].Code == "00999A" && r2.Removed.Count == 1 && r2.Removed[0].Code == "0056", "隔天：新增 00999A、0056 消失（名冊存檔後重新讀取）");
+        var reg3 = new EtfRegistry(regFile);
+        Check(reg3.RecentlyAdded(new DateTime(2026, 12, 3), 30).Count == 1 && reg3.RecentlyRemoved(new DateTime(2026, 12, 3), 30).Count == 1, "近 30 天新增/消失清單");
+
         Console.WriteLine("== 共識股 ==");
         var c = new HoldingsSnapshot { EtfCode = "00980A", Date = new DateTime(2026, 12, 2), Items = {
             new Holding { Code = "2330", Name = "台積電", Weight = 9, Shares = 100, Kind = "股票" },

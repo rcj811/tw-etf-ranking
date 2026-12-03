@@ -12,7 +12,8 @@ public class AppSettings
     public bool ExcludeLeverage { get; set; } = true;
     public int MinAum { get; set; }
     public int TopN { get; set; }
-    public bool PassiveHoldings { get; set; }
+    public bool AutoAllHoldings { get; set; } = true;
+    public bool AutoCheck { get; set; } = true;
     public bool ActiveTwOnly { get; set; }
     public float FontSize { get; set; } = 9.5f;
 
