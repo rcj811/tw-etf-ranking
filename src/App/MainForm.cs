@@ -444,9 +444,7 @@ public class MainForm : Form
         if (ds.LocationWarning != null)
         {
             Log(ds.LocationWarning);
-            MessageBox.Show(this, ds.LocationWarning + "
-
-可按上方「資料位置…」重新指定。", "資料位置", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show(this, ds.LocationWarning + "\n\n可按上方「資料位置…」重新指定。", "資料位置", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
         SetStatus("讀取本機資料…");
         try
