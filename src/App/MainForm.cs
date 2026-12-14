@@ -42,6 +42,7 @@ public class MainForm : Form
     List<EtfRegistry.Entry> newEtfRows = new();
     readonly Button btnStop = new() { Text = "停止", AutoSize = true, Enabled = false };
     readonly Button btnHelp = new() { Text = "說明 / 資料來源", AutoSize = true };
+    readonly Button btnDataLoc = new() { Text = "資料位置…", AutoSize = true };
     readonly Button btnFontDown = new() { Text = "A－", AutoSize = true };
     readonly Button btnFontUp = new() { Text = "A＋", AutoSize = true };
     readonly Button btnFontReset = new() { Text = "預設", AutoSize = true };
@@ -121,7 +122,8 @@ public class MainForm : Form
         chkAuto.Checked = settings.AutoCheck;
         chkAuto.CheckedChanged += (_, _) => autoTimer.Enabled = chkAuto.Checked && !smoke;
         autoTimer.Tick += async (_, _) => { if (!busy) await UpdateAsync(false, chkPassive.Checked, background: true); };
-        top.Controls.AddRange(new Control[] { btnUpdate, btnStop, chkForce, chkPassive, chkAuto, Sep(), L("字體"), btnFontDown, lblFont, btnFontUp, btnFontReset, Sep(), btnHelp });
+        top.Controls.AddRange(new Control[] { btnUpdate, btnStop, chkForce, chkPassive, chkAuto, Sep(), L("字體"), btnFontDown, lblFont, btnFontUp, btnFontReset, Sep(), btnDataLoc, btnHelp });
+        btnDataLoc.Click += (_, _) => ChangeDataLocation();
         btnFontDown.Click += (_, _) => SetFontSize(fontSize - 1);
         btnFontUp.Click += (_, _) => SetFontSize(fontSize + 1);
         btnFontReset.Click += (_, _) => SetFontSize(FontScaler.Default);
@@ -423,8 +425,29 @@ public class MainForm : Form
     }
 
     // ===================== 資料載入 =====================
+    void ChangeDataLocation()
+    {
+        if (busy && MessageBox.Show(this, "正在下載資料，要先停止再變更資料位置嗎？", "資料位置", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+        cts?.Cancel();
+        using var f = new DataLocationForm(ds.Root, fontSize);
+        if (f.ShowDialog(this) == DialogResult.OK && f.Changed)
+        {
+            SaveSettings();
+            Application.Restart();
+            Environment.Exit(0);
+        }
+    }
+
     async Task StartupAsync()
     {
+        Log($"資料位置：{ds.Root}");
+        if (ds.LocationWarning != null)
+        {
+            Log(ds.LocationWarning);
+            MessageBox.Show(this, ds.LocationWarning + "
+
+可按上方「資料位置…」重新指定。", "資料位置", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
         SetStatus("讀取本機資料…");
         try
         {
@@ -639,6 +662,10 @@ public class MainForm : Form
 • 字體大小：上方 A－ / A＋（或 Ctrl＋滾輪、Ctrl＋加減號，Ctrl＋0 還原），會記住設定。
 • 雙擊 ETF 開啟明細（走勢圖、配息紀錄、全部持股）。
 
+【資料位置】
+目前：" + ds.Root + @"
+按上方「資料位置…」可改放到 D 槽、隨身碟或網路磁碟（多台電腦共用），可選擇把現有資料一起複製過去。
+
 本程式資料僅供參考，不構成投資建議。", "說明 / 資料來源", MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
 
@@ -662,6 +689,15 @@ public class MainForm : Form
         try
         {
             Ck(WindowState == FormWindowState.Maximized, "視窗最大化");
+            using (var lf = new DataLocationForm(ds.Root, fontSize))
+            {
+                lf.Show(this); Application.DoEvents();
+                using var bmp = new Bitmap(lf.Width, lf.Height);
+                lf.DrawToBitmap(bmp, new Rectangle(0, 0, lf.Width, lf.Height));
+                bmp.Save(Path.Combine(outDir, "0_data_location.png"), System.Drawing.Imaging.ImageFormat.Png);
+                Ck(lf.Width > 300, "資料位置視窗可開啟");
+                lf.Close();
+            }
             await ds.LoadCachedAsync(Log, CancellationToken.None);
             await UpdateAsync(false, false);
             Ck(ds.Etfs.Count > 250, $"載入 ETF {ds.Etfs.Count} 檔");

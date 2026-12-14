@@ -23,6 +23,8 @@ public class LoadOptions
 public class DataService
 {
     public string Root { get; }
+    /// <summary>指定的資料位置無法使用時的說明（已退回預設位置）</summary>
+    public string? LocationWarning { get; }
     public HoldingsStore Store { get; }
     readonly HoldingsFetcher fetcher = HoldingsFetcher.Default();
 
@@ -35,7 +37,9 @@ public class DataService
 
     public DataService(string? root = null)
     {
-        Root = root ?? DefaultRoot();
+        string? warn = null;
+        Root = root ?? DataLocation.Resolve(out warn);
+        LocationWarning = warn;
         Directory.CreateDirectory(Root);
         Store = new HoldingsStore(Path.Combine(Root, "holdings"));
         Registry = new EtfRegistry(Path.Combine(Root, "etf_registry.json"));

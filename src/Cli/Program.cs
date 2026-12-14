@@ -113,6 +113,26 @@ static class Program
         var reg3 = new EtfRegistry(regFile);
         Check(reg3.RecentlyAdded(new DateTime(2026, 12, 3), 30).Count == 1 && reg3.RecentlyRemoved(new DateTime(2026, 12, 3), 30).Count == 1, "近 30 天新增/消失清單");
 
+        Console.WriteLine("== 資料位置 ==");
+        var srcDir = Path.Combine(Path.GetTempPath(), "loc-src-" + Guid.NewGuid().ToString("N"));
+        var dstDir = Path.Combine(Path.GetTempPath(), "loc-dst-" + Guid.NewGuid().ToString("N"));
+        var st1 = new HoldingsStore(Path.Combine(srcDir, "holdings")); st1.Save(a); st1.Save(b);
+        Directory.CreateDirectory(Path.Combine(srcDir, "cache", "prices")); File.WriteAllText(Path.Combine(srcDir, "cache", "prices", "0050.json"), "{}");
+        File.WriteAllText(Path.Combine(srcDir, "etf_registry.json"), "[]");
+        Check(!DataLocation.HasData(dstDir) && DataLocation.HasData(srcDir), "判斷資料夾是否已有資料");
+        var copied = DataLocation.Copy(srcDir, dstDir);
+        Check(copied == 4 && new HoldingsStore(Path.Combine(dstDir, "holdings")).Latest("00981A")?.Date == b.Date, $"複製資料到新位置：{copied} 個檔案，持股快照可讀");
+        Check(DataLocation.Copy(srcDir, dstDir) == 0, "再複製一次：已存在且較新的不重複複製");
+        Check(DataLocation.CanWrite(dstDir), "新位置可寫入");
+        var before = DataLocation.IsCustom ? DataLocation.Resolve(out _) : null;
+        DataLocation.Set(dstDir);
+        Check(DataLocation.SamePath(DataLocation.Resolve(out var w1), dstDir) && w1 == null && new DataService().Root == DataLocation.Resolve(out _), "指定位置後，程式改用新位置");
+        Directory.Delete(dstDir, true);
+        Check(DataLocation.SamePath(DataLocation.Resolve(out var w2), DataLocation.DefaultPath) && w2 != null, $"指定位置不見了（例如隨身碟拔掉）→ 退回預設並提示：{w2}");
+        DataLocation.Set(before);
+        Check(!DataLocation.IsCustom || before != null, "還原預設位置");
+        Directory.Delete(srcDir, true);
+
         Console.WriteLine("== 共識股 ==");
         var c = new HoldingsSnapshot { EtfCode = "00980A", Date = new DateTime(2026, 12, 2), Items = {
             new Holding { Code = "2330", Name = "台積電", Weight = 9, Shares = 100, Kind = "股票" },
